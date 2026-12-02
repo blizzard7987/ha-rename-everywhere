@@ -1,0 +1,112 @@
+"""Files on disk: reading, writing in one step, and the backup of every run.
+
+Each run gets a folder ``<config>/.rename_everywhere/jobs/<job id>/`` with a manifest,
+the original files and the original dashboards. All functions here block; call them
+from an executor.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import secrets
+import shutil
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+JOBS_FOLDER = ".rename_everywhere/jobs"
+MANIFEST = "manifest.json"
+
+STATUS_IN_PROGRESS = "in_progress"
+STATUS_DONE = "done"
+STATUS_ROLLED_BACK = "rolled_back"
+STATUS_UNDONE = "undone"
+
+
+def new_job_id(now: datetime) -> str:
+    """Return a job ID that sorts by time and is safe as a folder name."""
+    return f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+
+
+def safe_path(config_dir: str | Path, name: str) -> Path:
+    """Resolve a source name to a path and refuse anything outside the config folder."""
+    root = Path(config_dir).resolve()
+    path = (root / name).resolve()
+    if root != path and root not in path.parents:
+        raise ValueError(f"{name!r} is outside the configuration folder")
+    return path
+
+
+def read_text(config_dir: str | Path, name: str) -> str:
+    """Read a file exactly as it is on disk."""
+    return safe_path(config_dir, name).read_bytes().decode("utf-8")
+
+
+def write_text(config_dir: str | Path, name: str, text: str) -> None:
+    """Replace a file in one step, so a crash never leaves it half written."""
+    path = safe_path(config_dir, name)
+    temporary = path.with_name(path.name + ".rename-everywhere-tmp")
+    temporary.write_bytes(text.encode("utf-8"))
+    with contextlib.suppress(OSError):
+        shutil.copymode(path, temporary)
+    os.replace(temporary, path)
+
+
+def job_dir(config_dir: str | Path, job_id: str) -> Path:
+    """Return the folder of a run."""
+    if not job_id or any(c in job_id for c in "/\\.") or job_id != job_id.strip():
+        raise ValueError(f"invalid job id {job_id!r}")
+    return Path(config_dir) / JOBS_FOLDER / job_id
+
+
+def write_manifest(folder: Path, manifest: dict[str, Any]) -> None:
+    """Write the manifest of a run in one step."""
+    folder.mkdir(parents=True, exist_ok=True)
+    temporary = folder / (MANIFEST + ".tmp")
+    temporary.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, folder / MANIFEST)
+
+
+def read_manifest(folder: Path) -> dict[str, Any] | None:
+    """Read the manifest of a run, or None if there is none."""
+    try:
+        return json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+
+
+def backup_file(folder: Path, config_dir: str | Path, name: str) -> None:
+    """Copy the current state of a file into the run's folder."""
+    target = folder / "files" / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(safe_path(config_dir, name), target)
+
+
+def restore_file(folder: Path, config_dir: str | Path, name: str) -> None:
+    """Put the backed-up state of a file back."""
+    original = (folder / "files" / name).read_bytes().decode("utf-8")
+    write_text(config_dir, name, original)
+
+
+def backup_data(folder: Path, index: int, name: str, data: Any) -> None:
+    """Keep the current state of a dashboard in the run's folder."""
+    target = folder / "dashboards" / f"{index}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"name": name, "config": data}, ensure_ascii=False), "utf-8")
+
+
+def read_backup_data(folder: Path, index: int) -> Any:
+    """Return the backed-up state of a dashboard."""
+    stored = json.loads((folder / "dashboards" / f"{index}.json").read_text(encoding="utf-8"))
+    return stored["config"]
+
+
+def list_manifests(config_dir: str | Path) -> list[dict[str, Any]]:
+    """Return the manifests of all runs, newest first."""
+    root = Path(config_dir) / JOBS_FOLDER
+    if not root.is_dir():
+        return []
+    manifests = [read_manifest(folder) for folder in root.iterdir() if folder.is_dir()]
+    return sorted((m for m in manifests if m), key=lambda m: m.get("job_id", ""), reverse=True)

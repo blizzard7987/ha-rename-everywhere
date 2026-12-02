@@ -10,12 +10,22 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 
 from .const import DOMAIN
-from .preview import async_build_preview
+from .jobs import RenameManager
 
 SERVICE_PREVIEW = "preview"
+SERVICE_APPLY = "apply"
+SERVICE_UNDO = "undo"
+SERVICE_HISTORY = "history"
+SERVICES = (SERVICE_PREVIEW, SERVICE_APPLY, SERVICE_UNDO, SERVICE_HISTORY)
+
 ATTR_ENTITY_ID = "entity_id"
 ATTR_NEW_ENTITY_ID = "new_entity_id"
 ATTR_RENAMES = "renames"
+ATTR_PLAN_ID = "plan_id"
+ATTR_INCLUDE_UNCERTAIN = "include_uncertain"
+ATTR_SKIP = "skip"
+ATTR_JOB_ID = "job_id"
+ATTR_FORCE = "force"
 
 PREVIEW_SCHEMA = vol.Schema(
     {
@@ -24,10 +34,25 @@ PREVIEW_SCHEMA = vol.Schema(
         vol.Optional(ATTR_RENAMES): vol.Schema({cv.string: cv.string}),
     }
 )
+APPLY_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_PLAN_ID): cv.string,
+        vol.Optional(ATTR_INCLUDE_UNCERTAIN, default=False): cv.boolean,
+        vol.Optional(ATTR_SKIP): vol.Schema({cv.string: [cv.positive_int]}),
+    }
+)
+UNDO_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_JOB_ID): cv.string,
+        vol.Optional(ATTR_FORCE, default=False): cv.boolean,
+    }
+)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Rename Everywhere from a config entry."""
+    manager = RenameManager(hass)
+    hass.data[DOMAIN] = manager
 
     async def _preview(call: ServiceCall) -> ServiceResponse:
         renames = dict(call.data.get(ATTR_RENAMES) or {})
@@ -39,20 +64,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             renames[call.data[ATTR_ENTITY_ID]] = call.data[ATTR_NEW_ENTITY_ID]
         if not renames:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="nothing_to_do")
-        return await async_build_preview(hass, renames)
+        return await manager.async_preview(renames)
 
-    async_register_admin_service(
-        hass,
-        DOMAIN,
-        SERVICE_PREVIEW,
-        _preview,
-        schema=PREVIEW_SCHEMA,
-        supports_response=SupportsResponse.ONLY,
-    )
+    async def _apply(call: ServiceCall) -> ServiceResponse:
+        return await manager.async_apply(
+            call.data[ATTR_PLAN_ID],
+            include_uncertain=call.data[ATTR_INCLUDE_UNCERTAIN],
+            skip=call.data.get(ATTR_SKIP),
+        )
+
+    async def _undo(call: ServiceCall) -> ServiceResponse:
+        return await manager.async_undo(call.data[ATTR_JOB_ID], force=call.data[ATTR_FORCE])
+
+    async def _history(call: ServiceCall) -> ServiceResponse:
+        return await manager.async_history()
+
+    for name, handler, schema, response in (
+        (SERVICE_PREVIEW, _preview, PREVIEW_SCHEMA, SupportsResponse.ONLY),
+        (SERVICE_APPLY, _apply, APPLY_SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_UNDO, _undo, UNDO_SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_HISTORY, _history, vol.Schema({}), SupportsResponse.ONLY),
+    ):
+        async_register_admin_service(
+            hass, DOMAIN, name, handler, schema=schema, supports_response=response
+        )
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the config entry."""
-    hass.services.async_remove(DOMAIN, SERVICE_PREVIEW)
+    for name in SERVICES:
+        hass.services.async_remove(DOMAIN, name)
+    hass.data.pop(DOMAIN, None)
     return True

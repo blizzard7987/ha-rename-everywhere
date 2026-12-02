@@ -12,3 +12,33 @@ preview:
       example: '{"light.one": "light.kitchen", "light.two": "light.hall"}'
       selector:
         object:
+
+apply:
+  fields:
+    plan_id:
+      required: true
+      example: 3f9a1c0b7d2e4a55
+      selector:
+        text:
+    include_uncertain:
+      default: false
+      selector:
+        boolean:
+    skip:
+      example: '{"packages/light.yaml": [2]}'
+      selector:
+        object:
+
+undo:
+  fields:
+    job_id:
+      required: true
+      example: 20261202-213045-ab12
+      selector:
+        text:
+    force:
+      default: false
+      selector:
+        boolean:
+
+history:

@@ -28,6 +28,42 @@
           "description": "Pairs of current ID and new ID, to preview several renames at once."
         }
       }
+    },
+    "apply": {
+      "name": "Apply a previewed rename",
+      "description": "Renames the entities of a preview and updates every place found. Files and dashboards are backed up first, and everything is put back if the configuration check fails.",
+      "fields": {
+        "plan_id": {
+          "name": "Preview ID",
+          "description": "The plan_id returned by the preview."
+        },
+        "include_uncertain": {
+          "name": "Include uncertain places",
+          "description": "Also change places in comments and in text that could not be read as YAML."
+        },
+        "skip": {
+          "name": "Places to leave alone",
+          "description": "For each source name, the index numbers of the places that should not be changed."
+        }
+      }
+    },
+    "undo": {
+      "name": "Undo a rename",
+      "description": "Puts files, dashboards and entity IDs back to the state before a run.",
+      "fields": {
+        "job_id": {
+          "name": "Run ID",
+          "description": "The job_id returned when the rename was applied."
+        },
+        "force": {
+          "name": "Overwrite later edits",
+          "description": "Restore the backup even if a file or dashboard was edited after the rename. Those edits are lost."
+        }
+      }
+    },
+    "history": {
+      "name": "List past renames",
+      "description": "Returns every run with its ID, time, state and the sources it changed."
     }
   },
   "exceptions": {
@@ -36,6 +72,36 @@
     },
     "nothing_to_do": {
       "message": "Give an entity and its new ID, or a list of renames."
+    },
+    "unknown_plan": {
+      "message": "This preview no longer exists. Run the preview again."
+    },
+    "plan_has_problems": {
+      "message": "The preview reported problems with the new IDs. Fix them and run the preview again."
+    },
+    "source_changed": {
+      "message": "Nothing was changed, because a file or dashboard was edited after the preview: {source}. Run the preview again."
+    },
+    "write_failed": {
+      "message": "A file could not be written, everything was put back: {detail}"
+    },
+    "config_check_failed": {
+      "message": "The configuration check found new errors, everything was put back: {errors}"
+    },
+    "rename_failed": {
+      "message": "An entity could not be renamed, everything was put back: {detail}"
+    },
+    "dashboard_failed": {
+      "message": "A dashboard could not be saved, everything was put back: {detail}"
+    },
+    "unknown_job": {
+      "message": "There is no run with this ID."
+    },
+    "job_not_undoable": {
+      "message": "This run cannot be undone, its state is: {status}"
+    },
+    "undo_conflict": {
+      "message": "Nothing was put back, because these were edited after the rename: {sources}. Use force to restore the backup anyway."
     }
   }
 }

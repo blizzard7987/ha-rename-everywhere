@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -14,10 +15,20 @@ from .engine.models import Confidence, Finding, TreeFinding
 from .engine.planner import Plan, Problem, build_plan
 
 
-async def async_build_preview(hass: HomeAssistant, renames: Mapping[str, str]) -> dict[str, Any]:
-    """Search the configuration and return the preview as plain data.
+@dataclass(frozen=True, slots=True)
+class Preview:
+    """A plan together with what we learned while collecting the sources."""
 
-    Nothing is changed. Reading files and searching runs in an executor.
+    plan: Plan
+    problems: tuple[Problem, ...]
+    skipped_files: tuple[str, ...]
+    dashboards_readable: bool
+
+
+async def async_collect(hass: HomeAssistant, renames: Mapping[str, str]) -> Preview:
+    """Search the configuration. Nothing is changed.
+
+    Reading files and searching runs in an executor.
     """
     registry = er.async_get(hass)
     in_registry = set(registry.entities)
@@ -39,19 +50,23 @@ async def async_build_preview(hass: HomeAssistant, renames: Mapping[str, str]) -
         for old in renames
         if old in known and old not in in_registry
     )
-    return _as_response(plan, problems, skipped, dashboards_readable)
+    return Preview(plan, tuple(problems), tuple(skipped), dashboards_readable)
 
 
-def _as_response(
-    plan: Plan, problems: list[Problem], skipped: list[str], dashboards_readable: bool
-) -> dict[str, Any]:
+def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
+    """Turn a preview into plain data for the action response and the panel.
+
+    Every finding carries its ``index`` within its source. The apply action takes
+    these indexes to leave single places untouched.
+    """
+    plan = preview.plan
     sources: list[dict[str, Any]] = []
     for change in plan.text_changes:
         sources.append(
             {
                 "name": change.name,
                 "kind": "file",
-                "findings": [_finding(f) for f in change.findings],
+                "findings": [_finding(i, f) for i, f in enumerate(change.findings)],
                 "warnings": [
                     {
                         "entity_id": entity_id,
@@ -68,15 +83,16 @@ def _as_response(
             {
                 "name": change.name,
                 "kind": "dashboard",
-                "findings": [_tree_finding(f) for f in change.findings],
+                "findings": [_tree_finding(i, f) for i, f in enumerate(change.findings)],
                 "warnings": [],
             }
         )
     return {
-        "ok": not problems,
+        "plan_id": plan_id,
+        "ok": not preview.problems,
         "renames": dict(plan.renames),
         "problems": [
-            {"code": p.code, "entity_id": p.entity_id, "detail": p.detail} for p in problems
+            {"code": p.code, "entity_id": p.entity_id, "detail": p.detail} for p in preview.problems
         ],
         "summary": {
             "places": plan.count(),
@@ -87,13 +103,14 @@ def _as_response(
             "sources": len(sources),
         },
         "sources": sources,
-        "skipped_files": skipped,
-        "dashboards_readable": dashboards_readable,
+        "skipped_files": list(preview.skipped_files),
+        "dashboards_readable": preview.dashboards_readable,
     }
 
 
-def _finding(finding: Finding) -> dict[str, Any]:
+def _finding(index: int, finding: Finding) -> dict[str, Any]:
     return {
+        "index": index,
         "line": finding.line,
         "column": finding.column,
         "old": finding.old,
@@ -104,8 +121,9 @@ def _finding(finding: Finding) -> dict[str, Any]:
     }
 
 
-def _tree_finding(finding: TreeFinding) -> dict[str, Any]:
+def _tree_finding(index: int, finding: TreeFinding) -> dict[str, Any]:
     return {
+        "index": index,
         "path": [str(step) for step in finding.path],
         "in_key": finding.in_key,
         "old": finding.old,

@@ -1,4 +1,4 @@
-"""Reading storage-mode dashboards through the Lovelace component.
+"""Reading and writing storage-mode dashboards through the Lovelace component.
 
 Nothing here touches ``.storage`` directly. The Lovelace objects used are internal
 to Home Assistant, so every access is guarded: if they change, dashboards are
@@ -18,39 +18,58 @@ SOURCE_PREFIX = "dashboard:"
 DEFAULT_DASHBOARD = "lovelace"
 
 
-async def async_load_dashboards(hass: HomeAssistant) -> tuple[dict[str, Any], bool]:
-    """Return ``{source name: config}`` for every storage-mode dashboard.
+def async_get_storage_dashboards(hass: HomeAssistant) -> dict[str, Any] | None:
+    """Return ``{source name: dashboard object}`` for storage-mode dashboards.
 
-    The second value is False if dashboards could not be read at all.
+    None means dashboards cannot be reached at all.
     """
     try:
         from homeassistant.components.lovelace.const import (
             LOVELACE_DATA,
             MODE_STORAGE,
-            ConfigNotFound,
         )
     except ImportError:
-        return {}, False
+        return None
 
     data = hass.data.get(LOVELACE_DATA)
     if data is None:
-        return {}, False
-
-    dashboards: dict[str, Any] = {}
+        return None
     try:
-        items = list(data.dashboards.items())
+        return {
+            f"{SOURCE_PREFIX}{url_path or DEFAULT_DASHBOARD}": dashboard
+            for url_path, dashboard in data.dashboards.items()
+            if dashboard.mode == MODE_STORAGE
+        }
     except AttributeError:
+        return None
+
+
+async def async_load_dashboard(dashboard: Any) -> Any | None:
+    """Return the stored config of one dashboard, or None if it has none."""
+    from homeassistant.components.lovelace.const import ConfigNotFound
+
+    try:
+        return await dashboard.async_load(False)
+    except ConfigNotFound:
+        return None
+
+
+async def async_load_dashboards(hass: HomeAssistant) -> tuple[dict[str, Any], bool]:
+    """Return ``{source name: config}`` for every storage-mode dashboard.
+
+    The second value is False if dashboards could not be read at all.
+    """
+    dashboards = async_get_storage_dashboards(hass)
+    if dashboards is None:
         return {}, False
 
-    for url_path, dashboard in items:
+    configs: dict[str, Any] = {}
+    for name, dashboard in dashboards.items():
         try:
-            if dashboard.mode != MODE_STORAGE:
-                continue
-            config = await dashboard.async_load(False)
-        except ConfigNotFound:
-            continue
+            config = await async_load_dashboard(dashboard)
         except Exception:  # internal API: never let one dashboard break the preview
-            _LOGGER.warning("Could not read dashboard %s", url_path, exc_info=True)
+            _LOGGER.warning("Could not read %s", name, exc_info=True)
             continue
-        dashboards[f"{SOURCE_PREFIX}{url_path or DEFAULT_DASHBOARD}"] = config
-    return dashboards, True
+        if config is not None:
+            configs[name] = config
+    return configs, True

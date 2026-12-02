@@ -28,6 +28,42 @@
           "description": "Paare aus bisheriger und neuer ID, um mehrere Umbenennungen auf einmal anzusehen."
         }
       }
+    },
+    "apply": {
+      "name": "Umbenennung aus der Vorschau anwenden",
+      "description": "Benennt die Entitäten einer Vorschau um und passt jede gefundene Stelle an. Dateien und Dashboards werden vorher gesichert, und bei einem Fehler in der Konfigurationsprüfung wird alles zurückgestellt.",
+      "fields": {
+        "plan_id": {
+          "name": "Vorschau-ID",
+          "description": "Die plan_id aus der Antwort der Vorschau."
+        },
+        "include_uncertain": {
+          "name": "Unsichere Stellen mitnehmen",
+          "description": "Auch Stellen in Kommentaren und in Text ändern, der sich nicht als YAML lesen ließ."
+        },
+        "skip": {
+          "name": "Stellen auslassen",
+          "description": "Je Quellenname die Indexnummern der Stellen, die nicht geändert werden sollen."
+        }
+      }
+    },
+    "undo": {
+      "name": "Umbenennung rückgängig machen",
+      "description": "Stellt Dateien, Dashboards und Entitäts-IDs auf den Stand vor einem Lauf zurück.",
+      "fields": {
+        "job_id": {
+          "name": "Lauf-ID",
+          "description": "Die job_id aus der Antwort beim Anwenden."
+        },
+        "force": {
+          "name": "Spätere Änderungen überschreiben",
+          "description": "Die Sicherung auch dann zurückspielen, wenn eine Datei oder ein Dashboard nach der Umbenennung bearbeitet wurde. Diese Änderungen gehen verloren."
+        }
+      }
+    },
+    "history": {
+      "name": "Bisherige Umbenennungen auflisten",
+      "description": "Liefert jeden Lauf mit ID, Zeitpunkt, Zustand und den geänderten Quellen."
     }
   },
   "exceptions": {
@@ -36,6 +72,36 @@
     },
     "nothing_to_do": {
       "message": "Bitte eine Entität mit neuer ID oder eine Liste von Umbenennungen angeben."
+    },
+    "unknown_plan": {
+      "message": "Diese Vorschau gibt es nicht mehr. Bitte die Vorschau neu erstellen."
+    },
+    "plan_has_problems": {
+      "message": "Die Vorschau hat Probleme mit den neuen IDs gemeldet. Bitte beheben und die Vorschau neu erstellen."
+    },
+    "source_changed": {
+      "message": "Es wurde nichts geändert, weil eine Datei oder ein Dashboard nach der Vorschau bearbeitet wurde: {source}. Bitte die Vorschau neu erstellen."
+    },
+    "write_failed": {
+      "message": "Eine Datei ließ sich nicht schreiben, alles wurde zurückgestellt: {detail}"
+    },
+    "config_check_failed": {
+      "message": "Die Konfigurationsprüfung hat neue Fehler gefunden, alles wurde zurückgestellt: {errors}"
+    },
+    "rename_failed": {
+      "message": "Eine Entität ließ sich nicht umbenennen, alles wurde zurückgestellt: {detail}"
+    },
+    "dashboard_failed": {
+      "message": "Ein Dashboard ließ sich nicht speichern, alles wurde zurückgestellt: {detail}"
+    },
+    "unknown_job": {
+      "message": "Es gibt keinen Lauf mit dieser ID."
+    },
+    "job_not_undoable": {
+      "message": "Dieser Lauf lässt sich nicht rückgängig machen, sein Zustand ist: {status}"
+    },
+    "undo_conflict": {
+      "message": "Es wurde nichts zurückgestellt, weil diese Quellen nach der Umbenennung bearbeitet wurden: {sources}. Mit force wird die Sicherung trotzdem zurückgespielt."
     }
   }
 }
