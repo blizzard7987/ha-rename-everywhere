@@ -1,0 +1,10 @@
+{
+  "domain": "twin",
+  "name": "Demo twin (stand-in entities)",
+  "codeowners": [],
+  "documentation": "https://github.com/blizzard7987/ha-rename-everywhere",
+  "integration_type": "helper",
+  "iot_class": "calculated",
+  "requirements": [],
+  "version": "0.0.1"
+}

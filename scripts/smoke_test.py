@@ -12,6 +12,12 @@ Run it with the Python of the environment Home Assistant is installed in:
 With ``--demo`` it stops after the setup and leaves the instance running, to look at
 the page in a browser. The demo runs on the excerpts of a real configuration in
 ``tests/fixtures/config``; ``--config <folder>`` takes another configuration folder.
+If the folder has an entity list (``entitaeten.md``), every entity in it that the
+configuration does not create itself is added as a stand-in with its name and area,
+so the demo is a twin of the real installation as far as renaming goes.
+
+With ``--sweep`` it previews a rename of every entity of that twin, prints the totals
+and stops.
 """
 
 from __future__ import annotations
@@ -33,7 +39,8 @@ PORT = int(os.environ.get("SMOKE_PORT", "8129"))
 BASE = f"http://127.0.0.1:{PORT}"
 CLIENT_ID = f"{BASE}/"
 
-DEMO = "--demo" in sys.argv
+SWEEP = "--sweep" in sys.argv
+DEMO = "--demo" in sys.argv or SWEEP
 DEMO_CONFIG = (
     Path(sys.argv[sys.argv.index("--config") + 1])
     if "--config" in sys.argv
@@ -193,10 +200,22 @@ async def state(client: Client, entity_id: str) -> str | None:
 
 
 def write_demo_config(config_dir: Path) -> dict[str, Any]:
-    """Copy a real configuration into the folder and return its dashboard."""
+    """Copy a real configuration into the folder and return its dashboards.
+
+    The first dashboard becomes the default one, the others get an address of their
+    own. If the folder has an entity list, every entity in it that the configuration
+    does not create itself is added as a stand-in, so it can be picked and renamed.
+    """
     import yaml  # comes with Home Assistant
 
     lines = ["homeassistant:"]
+    entity_list = DEMO_CONFIG / "entitaeten.md"
+    if entity_list.is_file():
+        twin = config_dir / "custom_components" / "twin"
+        twin.parent.mkdir(exist_ok=True)
+        twin.symlink_to(REPO / "scripts" / "demo_twin" / "twin", target_is_directory=True)
+        shutil.copy(entity_list, config_dir / "entities.txt")
+        lines = ["twin:", f"  entities: {config_dir / 'entities.txt'}", *lines]
     if (DEMO_CONFIG / "packages").is_dir():
         shutil.copytree(DEMO_CONFIG / "packages", config_dir / "packages")
         lines.append("  packages: !include_dir_named packages")
@@ -209,14 +228,54 @@ def write_demo_config(config_dir: Path) -> dict[str, Any]:
             lines.append(f"{domain}: !include {name}")
     (config_dir / "configuration.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    for name in ("dashboard.yaml", "dashboard-neu.yaml"):
-        if (DEMO_CONFIG / name).is_file():
-            return yaml.safe_load((DEMO_CONFIG / name).read_text(encoding="utf-8"))
-    return DASHBOARD
+    dashboards: dict[str, Any] = {}
+    for path in sorted(DEMO_CONFIG.glob("*.yaml"), key=lambda p: not p.name.startswith("dash")):
+        if path.name in ("scripts.yaml", "automations.yaml", "configuration.yaml"):
+            continue
+        try:
+            content = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except yaml.YAMLError:
+            continue
+        if isinstance(content, dict) and "views" in content:
+            dashboards[path.stem] = content
+    return dashboards or {"demo": DASHBOARD}
+
+
+async def sweep(client: Client, entities: list[dict[str, Any]]) -> None:
+    """Preview a rename of every entity and say what came out."""
+    failed: list[str] = []
+    places = warnings = action_calls = with_places = with_warnings = 0
+    biggest = (0, "")
+    for number, entry in enumerate(entities, start=1):
+        entity_id = entry["entity_id"]
+        try:
+            preview = await client.action(
+                "preview", entity_id=entity_id, new_entity_id=f"{entity_id}_x9"
+            )
+        except Exception as err:
+            failed.append(f"{entity_id}: {err}")
+            continue
+        summary = preview["summary"]
+        places += summary["places"]
+        warnings += summary["warnings"]
+        action_calls += summary["action_calls"]
+        with_places += bool(summary["places"])
+        with_warnings += bool(summary["warnings"])
+        biggest = max(biggest, (summary["places"], entity_id))
+        if number % 100 == 0:
+            print(f"  {number} of {len(entities)}")
+    print(f"Previews: {len(entities) - len(failed)} ok, {len(failed)} failed")
+    for line in failed[:10]:
+        print(f"  FAILED {line}")
+    print(f"Entities used somewhere: {with_places}, with a place to check by hand: {with_warnings}")
+    print(
+        f"Places: {places}, run-time warnings: {warnings}, action calls left alone: {action_calls}"
+    )
+    print(f"Most places: {biggest[1]} ({biggest[0]})")
 
 
 async def run(
-    config_dir: Path, process: subprocess.Popen[bytes], dashboard: dict[str, Any]
+    config_dir: Path, process: subprocess.Popen[bytes], dashboards: dict[str, Any]
 ) -> None:
     package = config_dir / "packages" / "smoke.yaml"
     macros = config_dir / "custom_templates" / "smoke.jinja"
@@ -238,11 +297,33 @@ async def run(
             )
         check(status == 200 and flow.get("type") == "create_entry", "integration set up")
 
-        await client.ws(type="lovelace/config/save", config=dashboard)
+        for number, (name, dashboard) in enumerate(dashboards.items()):
+            if number == 0:
+                await client.ws(type="lovelace/config/save", config=dashboard)
+                continue
+            await client.ws(
+                type="lovelace/dashboards/create",
+                url_path=name,
+                title=name,
+                mode="storage",
+                show_in_sidebar=True,
+                require_admin=False,
+            )
+            await client.ws(type="lovelace/config/save", url_path=name, config=dashboard)
 
         if DEMO:
-            entities = await client.ws(type="config/entity_registry/list")
-            print(f"{len(entities)} entities can be renamed")
+            # Stand-ins are added after the start; wait until their number settles.
+            count = -1
+            for _ in range(60):
+                entities = await client.ws(type="config/entity_registry/list")
+                if len(entities) == count:
+                    break
+                count = len(entities)
+                await asyncio.sleep(2)
+            print(f"{len(dashboards)} dashboards, {len(entities)} entities can be renamed")
+            if SWEEP:
+                await sweep(client, entities)
+                return
             print()
             print(f"Demo instance is running: {BASE}/rename-everywhere")
             print("Sign in with user  smoke  and password  smoke-test-only")
@@ -320,15 +401,15 @@ async def run(
 def main() -> int:
     config_dir = Path(tempfile.mkdtemp(prefix="rename-everywhere-smoke-"))
     if DEMO:
-        dashboard = write_demo_config(config_dir)
+        dashboards = write_demo_config(config_dir)
     else:
-        dashboard = DASHBOARD
+        dashboards = {"demo": DASHBOARD}
         (config_dir / "configuration.yaml").write_text(CONFIGURATION, encoding="utf-8")
         (config_dir / "packages").mkdir()
         (config_dir / "packages" / "smoke.yaml").write_text(PACKAGE, encoding="utf-8")
         (config_dir / "custom_templates").mkdir()
         (config_dir / "custom_templates" / "smoke.jinja").write_text(MACROS, encoding="utf-8")
-    (config_dir / "custom_components").mkdir()
+    (config_dir / "custom_components").mkdir(exist_ok=True)
     (config_dir / "custom_components" / "rename_everywhere").symlink_to(
         REPO / "custom_components" / "rename_everywhere", target_is_directory=True
     )
@@ -341,7 +422,7 @@ def main() -> int:
     failed = False
     try:
         try:
-            asyncio.run(run(config_dir, process, dashboard))
+            asyncio.run(run(config_dir, process, dashboards))
         except KeyboardInterrupt:
             if not DEMO:
                 raise
