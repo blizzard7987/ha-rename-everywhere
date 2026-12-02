@@ -53,8 +53,8 @@ export const styles = css`
     border-bottom: 1px solid var(--app-header-border-bottom, transparent);
   }
   .bar .mark {
-    display: flex;
-    padding-left: 6px;
+    flex: 0 0 auto;
+    margin-left: 6px;
   }
   .bar .name {
     font-size: 20px;
