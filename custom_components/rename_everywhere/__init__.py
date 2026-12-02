@@ -9,7 +9,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 
-from .const import DOMAIN
+from .const import CONF_SHOW_IN_SIDEBAR, DOMAIN
 from .jobs import RenameManager
 
 SERVICE_PREVIEW = "preview"
@@ -93,8 +93,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if "frontend" in hass.config.components:
         from .panel import async_register_panel
 
-        await async_register_panel(hass)
+        await async_register_panel(
+            hass, show_in_sidebar=entry.options.get(CONF_SHOW_IN_SIDEBAR, True)
+        )
+    entry.async_on_unload(entry.add_update_listener(_async_options_changed))
     return True
+
+
+async def _async_options_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Set the entry up again so the sidebar follows the new setting."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

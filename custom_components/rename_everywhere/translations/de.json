@@ -10,6 +10,17 @@
       "single_instance_allowed": "Rename Everywhere ist bereits eingerichtet."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Rename Everywhere",
+        "description": "Die Seite bleibt unter [{page}]({page}) erreichbar, auch ohne Eintrag in der Seitenleiste.",
+        "data": {
+          "show_in_sidebar": "In der Seitenleiste anzeigen"
+        }
+      }
+    }
+  },
   "services": {
     "preview": {
       "name": "Umbenennung in der Vorschau zeigen",

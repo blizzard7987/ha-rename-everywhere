@@ -9,17 +9,19 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 
-from .const import DOMAIN
+from .const import DOMAIN, PANEL_URL_PATH
 
-PANEL_URL_PATH = "rename-everywhere"
 PANEL_ELEMENT = "rename-everywhere-panel"
 STATIC_URL = f"/{DOMAIN}/frontend"
 MODULE_FILE = "rename-everywhere-panel.js"
 _STATIC_REGISTERED = f"{DOMAIN}_static_registered"
 
 
-async def async_register_panel(hass: HomeAssistant) -> None:
-    """Serve the page's files and add the page to the sidebar, for administrators."""
+async def async_register_panel(hass: HomeAssistant, *, show_in_sidebar: bool = True) -> None:
+    """Serve the page's files and register the page, for administrators.
+
+    Without an entry in the sidebar the page stays available at its address.
+    """
     folder = Path(__file__).parent / "frontend"
     if not hass.data.get(_STATIC_REGISTERED):
         # A static path stays for as long as Home Assistant runs; register it once.
@@ -43,8 +45,8 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         # Version and file time in the address make browsers fetch the new file
         # after an update instead of showing a cached one.
         module_url=f"{STATIC_URL}/{MODULE_FILE}?v={integration.version}-{stamp}",
-        sidebar_title="Rename Everywhere",
-        sidebar_icon="mdi:rename",
+        sidebar_title="Rename Everywhere" if show_in_sidebar else None,
+        sidebar_icon="mdi:rename" if show_in_sidebar else None,
         require_admin=True,
         config={"version": str(integration.version)},
     )

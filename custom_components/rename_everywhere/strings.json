@@ -10,6 +10,17 @@
       "single_instance_allowed": "Rename Everywhere is already set up."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Rename Everywhere",
+        "description": "The page stays available at [{page}]({page}) when it has no entry in the sidebar.",
+        "data": {
+          "show_in_sidebar": "Show in sidebar"
+        }
+      }
+    }
+  },
   "services": {
     "preview": {
       "name": "Preview a rename",
