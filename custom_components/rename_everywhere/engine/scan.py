@@ -123,6 +123,7 @@ def scan_text(text: str, renames: Mapping[str, str], *, is_yaml: bool = True) ->
         line = bisect.bisect_right(line_starts, start) - 1
         line_end = text.find("\n", start)
         snippet = text[line_starts[line] : line_end if line_end != -1 else len(text)].rstrip("\r")
+        indent = len(snippet) - len(snippet.lstrip())
         findings.append(
             Finding(
                 start=start,
@@ -134,6 +135,7 @@ def scan_text(text: str, renames: Mapping[str, str], *, is_yaml: bool = True) ->
                 confidence=confidence,
                 where=where,
                 snippet=snippet.strip(),
+                offset=start - line_starts[line] - indent,
             )
         )
     return findings
@@ -157,6 +159,7 @@ def scan_tree(data: Any, renames: Mapping[str, str]) -> list[TreeFinding]:
                 continue
             if doubtful:
                 confidence = Confidence.UNCERTAIN
+            cut = 0 if len(value) <= 160 else max(0, start - 60)
             findings.append(
                 TreeFinding(
                     path=path,
@@ -166,7 +169,8 @@ def scan_tree(data: Any, renames: Mapping[str, str]) -> list[TreeFinding]:
                     old=old,
                     new=renames[old],
                     confidence=confidence,
-                    snippet=value if len(value) <= 160 else value[max(0, start - 60) : end + 60],
+                    snippet=value if len(value) <= 160 else value[cut : end + 60],
+                    offset=start - cut,
                 )
             )
 

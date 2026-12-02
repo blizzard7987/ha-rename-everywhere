@@ -1,0 +1,937 @@
+import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+
+import { translator, type Translate } from "./i18n";
+import { styles } from "./styles";
+import type {
+  ActionError,
+  ApplyResult,
+  Finding,
+  HomeAssistant,
+  Job,
+  Preview,
+  Problem,
+  Source,
+  UndoResult,
+} from "./types";
+
+const DOMAIN = "rename_everywhere";
+const VISIBLE_PER_GROUP = 5;
+const MAX_OPTIONS = 8;
+const OBJECT_ID = /^(?!_)[a-z0-9_]+(?<!_)$/;
+
+type View = "form" | "preview" | "result";
+type Busy = "" | "search" | "apply" | "undo";
+
+interface Option {
+  id: string;
+  name: string;
+}
+
+/** Turn a name into the form Home Assistant uses for IDs. */
+function slug(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/ß/g, "ss")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+const iconArrow = html`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg>`;
+const iconCheck = html`<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--re-good)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>`;
+const iconWarn = html`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"></path><path d="M12 10v4"></path><path d="M12 17h.01"></path></svg>`;
+
+@customElement("rename-everywhere-panel")
+export class RenameEverywherePanel extends LitElement {
+  static styles = styles;
+
+  @property({ attribute: false }) hass!: HomeAssistant;
+  @property({ type: Boolean, reflect: true }) narrow = false;
+
+  @state() private _view: View = "form";
+  @state() private _busy: Busy = "";
+  @state() private _error = "";
+  @state() private _notice = "";
+
+  @state() private _query = "";
+  @state() private _open = false;
+  @state() private _active = 0;
+  @state() private _entityId = "";
+  @state() private _objectId = "";
+
+  @state() private _preview?: Preview;
+  @state() private _checked: Record<string, Set<number>> = {};
+  @state() private _expanded = new Set<string>();
+
+  @state() private _result?: ApplyResult;
+  @state() private _jobs: Job[] = [];
+  @state() private _confirmUndo = "";
+  @state() private _conflictJob = "";
+
+  private _loaded = false;
+
+  private get _t(): Translate {
+    return translator(this.hass?.locale?.language ?? this.hass?.language);
+  }
+
+  /** Home Assistant hands over a new `hass` on every state change. Only the first matters here. */
+  protected shouldUpdate(changed: PropertyValues): boolean {
+    if (changed.size === 1 && changed.has("hass")) {
+      const before = changed.get("hass") as HomeAssistant | undefined;
+      return !before || before.language !== this.hass.language;
+    }
+    return true;
+  }
+
+  protected updated(): void {
+    if (!this._loaded && this.hass) {
+      this._loaded = true;
+      void this._loadHistory();
+    }
+  }
+
+  // ------------------------------------------------------------------ data
+
+  private async _action<T>(service: string, data: Record<string, unknown> = {}): Promise<T> {
+    const answer = await this.hass.callWS<{ response: T }>({
+      type: "call_service",
+      domain: DOMAIN,
+      service,
+      service_data: data,
+      return_response: true,
+    });
+    return answer.response;
+  }
+
+  private _fail(err: unknown): void {
+    const error = err as ActionError;
+    this._error = error?.message ?? String(err);
+  }
+
+  private async _loadHistory(): Promise<void> {
+    try {
+      this._jobs = (await this._action<{ jobs: Job[] }>("history")).jobs;
+    } catch {
+      this._jobs = [];
+    }
+  }
+
+  private _name(entityId: string): string {
+    return (
+      this.hass.states[entityId]?.attributes.friendly_name ??
+      this.hass.entities[entityId]?.name ??
+      entityId
+    );
+  }
+
+  private _place(entityId: string): { area: string; device: string } {
+    const entry = this.hass.entities[entityId];
+    const device = entry?.device_id ? this.hass.devices[entry.device_id] : undefined;
+    const areaId = entry?.area_id ?? device?.area_id;
+    return {
+      area: (areaId && this.hass.areas[areaId]?.name) || "",
+      device: device?.name_by_user ?? device?.name ?? "",
+    };
+  }
+
+  private _options(): Option[] {
+    const words = this._query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const found: Option[] = [];
+    for (const id of Object.keys(this.hass.entities)) {
+      const name = this._name(id);
+      const haystack = `${name} ${id}`.toLowerCase();
+      if (words.every((word) => haystack.includes(word))) {
+        found.push({ id, name });
+      }
+    }
+    const first = words[0] ?? "";
+    const rank = (option: Option) =>
+      first && (option.name.toLowerCase().startsWith(first) || option.id.includes(`.${first}`))
+        ? 0
+        : 1;
+    return found
+      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      .slice(0, MAX_OPTIONS);
+  }
+
+  private get _domain(): string {
+    return this._entityId.split(".")[0] ?? "";
+  }
+
+  private get _newId(): string {
+    return `${this._domain}.${this._objectId}`;
+  }
+
+  private _taken(entityId: string): boolean {
+    return entityId in this.hass.states || entityId in this.hass.entities;
+  }
+
+  private _check(): { ok: boolean; text: string } {
+    const t = this._t;
+    if (!this._objectId) return { ok: false, text: t("id_empty") };
+    if (!OBJECT_ID.test(this._objectId)) return { ok: false, text: t("id_invalid") };
+    if (this._newId === this._entityId) return { ok: false, text: t("id_same") };
+    if (this._taken(this._newId)) return { ok: false, text: t("id_taken") };
+    return { ok: true, text: t("id_ok") };
+  }
+
+  private _suggestions(): string[] {
+    const { area, device } = this._place(this._entityId);
+    const name = slug(this._name(this._entityId));
+    const areaSlug = slug(area);
+    const candidates = [
+      areaSlug && !name.startsWith(areaSlug) ? `${areaSlug}_${name}` : name,
+      name,
+      areaSlug && device ? `${areaSlug}_${slug(device)}` : "",
+    ];
+    const current = this._entityId.split(".")[1];
+    return [...new Set(candidates)]
+      .filter(
+        (candidate) =>
+          candidate &&
+          candidate !== current &&
+          OBJECT_ID.test(candidate) &&
+          !this._taken(`${this._domain}.${candidate}`),
+      )
+      .slice(0, 3);
+  }
+
+  // --------------------------------------------------------------- actions
+
+  private _pick(option: Option): void {
+    this._entityId = option.id;
+    this._objectId = option.id.split(".")[1] ?? "";
+    this._query = "";
+    this._open = false;
+    this._error = "";
+    this._notice = "";
+    void this.updateComplete.then(() => {
+      const input = this.renderRoot.querySelector<HTMLInputElement>("#new-id");
+      input?.focus();
+      input?.select();
+    });
+  }
+
+  private _unpick(): void {
+    this._entityId = "";
+    this._objectId = "";
+    void this.updateComplete.then(() =>
+      this.renderRoot.querySelector<HTMLInputElement>("#entity")?.focus(),
+    );
+  }
+
+  private _queryKey(event: KeyboardEvent, options: Option[]): void {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      this._open = true;
+      this._active = Math.min(this._active + 1, options.length - 1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      this._active = Math.max(this._active - 1, 0);
+    } else if (event.key === "Enter" && this._open && options[this._active]) {
+      event.preventDefault();
+      this._pick(options[this._active]);
+    } else if (event.key === "Escape") {
+      this._open = false;
+    }
+  }
+
+  private async _search(event?: Event): Promise<void> {
+    event?.preventDefault();
+    if (this._busy || !this._check().ok) return;
+    this._busy = "search";
+    this._error = "";
+    this._notice = "";
+    try {
+      const preview = await this._action<Preview>("preview", {
+        entity_id: this._entityId,
+        new_entity_id: this._newId,
+      });
+      const checked: Record<string, Set<number>> = {};
+      for (const source of preview.sources) {
+        checked[source.name] = new Set(
+          source.findings.filter((f) => f.confidence !== "uncertain").map((f) => f.index),
+        );
+      }
+      this._preview = preview;
+      this._checked = checked;
+      this._expanded = new Set();
+      this._view = "preview";
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      this._fail(err);
+    } finally {
+      this._busy = "";
+    }
+  }
+
+  private _toggle(source: Source, finding: Finding, on: boolean): void {
+    const set = new Set(this._checked[source.name]);
+    if (on) set.add(finding.index);
+    else set.delete(finding.index);
+    this._checked = { ...this._checked, [source.name]: set };
+  }
+
+  private _toggleAll(source: Source, on: boolean): void {
+    this._checked = {
+      ...this._checked,
+      [source.name]: new Set(on ? source.findings.map((f) => f.index) : []),
+    };
+  }
+
+  private _expand(source: Source): void {
+    const expanded = new Set(this._expanded);
+    if (expanded.has(source.name)) expanded.delete(source.name);
+    else expanded.add(source.name);
+    this._expanded = expanded;
+  }
+
+  private get _selected(): number {
+    return Object.values(this._checked).reduce((sum, set) => sum + set.size, 0);
+  }
+
+  private async _apply(): Promise<void> {
+    const preview = this._preview;
+    if (this._busy || !preview?.ok) return;
+    this._busy = "apply";
+    this._error = "";
+    const skip: Record<string, number[]> = {};
+    let includeUncertain = false;
+    for (const source of preview.sources) {
+      const on = this._checked[source.name] ?? new Set<number>();
+      const off = source.findings.filter((f) => !on.has(f.index)).map((f) => f.index);
+      if (off.length) skip[source.name] = off;
+      if (source.findings.some((f) => f.confidence === "uncertain" && on.has(f.index))) {
+        includeUncertain = true;
+      }
+    }
+    try {
+      this._result = await this._action<ApplyResult>("apply", {
+        plan_id: preview.plan_id,
+        include_uncertain: includeUncertain,
+        skip,
+      });
+      this._view = "result";
+      window.scrollTo({ top: 0 });
+      void this._loadHistory();
+    } catch (err) {
+      this._fail(err);
+    } finally {
+      this._busy = "";
+    }
+  }
+
+  private async _undo(jobId: string, force = false): Promise<void> {
+    if (this._busy) return;
+    this._busy = "undo";
+    this._error = "";
+    this._notice = "";
+    this._confirmUndo = "";
+    try {
+      const result = await this._action<UndoResult>("undo", { job_id: jobId, force });
+      this._conflictJob = "";
+      this._notice = this._t("undo_done");
+      if (result.restart_recommended) {
+        this._error = this._t("bad_reload", { list: result.reload_failed.join(", ") });
+      }
+      this._restart();
+    } catch (err) {
+      this._fail(err);
+      this._conflictJob = (err as ActionError)?.translation_key === "undo_conflict" ? jobId : "";
+    } finally {
+      this._busy = "";
+      void this._loadHistory();
+    }
+  }
+
+  private _restart(): void {
+    this._view = "form";
+    this._preview = undefined;
+    this._result = undefined;
+    this._entityId = "";
+    this._objectId = "";
+    this._query = "";
+  }
+
+  private _another(): void {
+    this._error = "";
+    this._notice = "";
+    this._restart();
+  }
+
+  // ---------------------------------------------------------------- render
+
+  protected render(): TemplateResult {
+    if (!this.hass) return html``;
+    const t = this._t;
+    return html`
+      <header class="bar">
+        <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
+        <div class="name">${t("title")}</div>
+      </header>
+      <main class=${this._view === "preview" ? "" : "padded"}>
+        ${this._view === "form"
+          ? this._renderForm()
+          : this._view === "preview"
+            ? this._renderPreview()
+            : this._renderResult()}
+      </main>
+    `;
+  }
+
+  private _renderMessages(): TemplateResult {
+    const t = this._t;
+    return html`
+      <div class="live" aria-live="polite">
+        ${this._notice
+          ? html`<div class="note good" role="status">
+              <div class="body"><span>${this._notice}</span></div>
+            </div>`
+          : nothing}
+      </div>
+      <div class="live" aria-live="assertive">
+        ${this._error
+          ? html`<div class="note error" role="alert">
+              ${iconWarn}
+              <div class="body">
+                <strong>${t("error_heading")}</strong>
+                <span>${this._error}</span>
+                ${this._conflictJob
+                  ? html`<span>${t("undo_force_hint")}</span>
+                      <div class="actions" style="justify-content:flex-start">
+                        <button
+                          type="button"
+                          class="btn"
+                          ?disabled=${!!this._busy}
+                          @click=${() => this._undo(this._conflictJob, true)}
+                        >
+                          ${t("undo_force")}
+                        </button>
+                      </div>`
+                  : nothing}
+              </div>
+            </div>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  private _renderForm(): TemplateResult {
+    const t = this._t;
+    return html`
+      <div class="head">
+        <div class="step">${t("step", { n: 1 })} · ${t("step_rename")}</div>
+        <h1>${t("form_heading")}</h1>
+      </div>
+      ${this._renderMessages()}
+      <div class="columns">
+        <form class="card form" @submit=${this._search}>
+          ${this._entityId ? this._renderPicked() : this._renderPicker()}
+        </form>
+        ${this._renderRecent()}
+      </div>
+    `;
+  }
+
+  private _renderPicker(): TemplateResult {
+    const t = this._t;
+    const options = this._open ? this._options() : [];
+    return html`
+      <div
+        class="field"
+        @focusout=${(event: FocusEvent) => {
+          if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) {
+            this._open = false;
+          }
+        }}
+      >
+        <label class="name" for="entity">${t("entity")}</label>
+        <input
+          id="entity"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          role="combobox"
+          aria-expanded=${this._open ? "true" : "false"}
+          aria-controls="entity-options"
+          placeholder=${t("entity_placeholder")}
+          .value=${this._query}
+          @focus=${() => (this._open = true)}
+          @input=${(event: InputEvent) => {
+            this._query = (event.target as HTMLInputElement).value;
+            this._open = true;
+            this._active = 0;
+          }}
+          @keydown=${(event: KeyboardEvent) => this._queryKey(event, options)}
+        />
+        ${this._open
+          ? html`<ul class="options" id="entity-options" role="listbox">
+              ${options.length
+                ? options.map(
+                    (option, index) =>
+                      html`<li role="option" aria-selected=${index === this._active ? "true" : "false"}>
+                        <button
+                          type="button"
+                          tabindex="-1"
+                          class=${index === this._active ? "active" : ""}
+                          @click=${() => this._pick(option)}
+                        >
+                          <span>${option.name}</span>
+                          <span class="mono muted">${option.id}</span>
+                        </button>
+                      </li>`,
+                  )
+                : html`<li class="empty">${t("entity_none")}</li>`}
+            </ul>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  private _renderPicked(): TemplateResult {
+    const t = this._t;
+    const name = this._name(this._entityId);
+    const { area, device } = this._place(this._entityId);
+    const check = this._check();
+    const suggestions = this._suggestions();
+    const untouched = this._newId === this._entityId;
+    return html`
+      <div class="field">
+        <span class="name" style="font-weight:500">${t("entity")}</span>
+        <div class="picked">
+          <div>
+            <span>${name}</span>
+            <span class="mono muted">${this._entityId}</span>
+            ${area || device
+              ? html`<span class="muted">${[area, device].filter(Boolean).join(" · ")}</span>`
+              : nothing}
+          </div>
+          <button type="button" class="link" @click=${this._unpick}>${t("entity_change")}</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="name" for="new-id">${t("new_id")}</label>
+        <div class="idbox ${untouched ? "" : check.ok ? "ok" : "bad"}">
+          <span class="prefix">${this._domain}.</span>
+          <input
+            id="new-id"
+            type="text"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            aria-describedby="new-id-hint"
+            .value=${this._objectId}
+            @input=${(event: InputEvent) => {
+              this._objectId = (event.target as HTMLInputElement).value.trim();
+            }}
+          />
+        </div>
+        <span id="new-id-hint" class="hint ${untouched ? "muted" : check.ok ? "ok" : "bad"}">
+          ${check.ok ? iconCheck : nothing} ${untouched ? t("id_empty") : check.text}
+        </span>
+      </div>
+      ${suggestions.length
+        ? html`<div class="field">
+            <span class="muted">${t("suggestions")}</span>
+            <div class="chips">
+              ${suggestions.map(
+                (suggestion) =>
+                  html`<button
+                    type="button"
+                    class="chip ${suggestion === this._objectId ? "on" : ""}"
+                    @click=${() => (this._objectId = suggestion)}
+                  >
+                    ${suggestion}
+                  </button>`,
+              )}
+            </div>
+          </div>`
+        : nothing}
+      <p class="muted" style="margin:0">${t("keeps_name", { name })}</p>
+      <div class="actions">
+        <button type="submit" class="btn primary" ?disabled=${!check.ok || !!this._busy}>
+          ${this._busy === "search" ? t("searching") : t("search")}
+        </button>
+      </div>
+    `;
+  }
+
+  private _when(job: Job): string {
+    if (!job.created) return "";
+    const date = new Date(job.created);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat(this.hass.locale?.language ?? this.hass.language, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+  }
+
+  private _renderRecent(): TemplateResult {
+    const t = this._t;
+    const jobs = this._jobs.slice(0, 6);
+    return html`
+      <aside class="card side" aria-label=${t("recent")}>
+        <div class="card-title"><span>${t("recent")}</span></div>
+        ${jobs.length
+          ? jobs.map((job) => {
+              const targets = Object.values(job.renames);
+              const places = job.places === 1 ? t("place_1") : t("places_n", { n: job.places });
+              return html`<div class="row" style="display:flex;flex-direction:column;gap:2px">
+                <span class="mono">${targets[0] ?? job.job_id}${targets.length > 1 ? ` +${targets.length - 1}` : ""}</span>
+                <span class="muted">
+                  ${this._when(job)} · ${places} ·
+                  ${job.status === "done"
+                    ? this._confirmUndo === job.job_id
+                      ? html`${t("undo_confirm")}
+                          <button type="button" class="link" @click=${() => this._undo(job.job_id)}>
+                            ${t("yes")}
+                          </button>
+                          /
+                          <button type="button" class="link" @click=${() => (this._confirmUndo = "")}>
+                            ${t("no")}
+                          </button>`
+                      : html`<button
+                          type="button"
+                          class="link"
+                          ?disabled=${!!this._busy}
+                          @click=${() => (this._confirmUndo = job.job_id)}
+                        >
+                          ${this._busy === "undo" ? t("undoing") : t("undo")}
+                        </button>`
+                    : t(`status_${job.status}` as "status_undone")}
+                </span>
+              </div>`;
+            })
+          : html`<div class="row muted">${t("recent_none")}</div>`}
+      </aside>
+    `;
+  }
+
+  private _sourceTitle(source: Source): string {
+    if (source.kind === "file") return source.name;
+    const t = this._t;
+    const path = source.name.slice("dashboard:".length);
+    const title = this.hass.panels[path]?.title;
+    return `${t("dashboard")} · ${title || (path === "lovelace" ? t("dashboard_default") : path)}`;
+  }
+
+  private _findingLabel(source: Source, finding: Finding): string {
+    const t = this._t;
+    if (source.kind === "file") {
+      const parts = [t("line", { n: finding.line ?? 0 })];
+      if (finding.where === "comment") parts.push(t("where_comment"));
+      if (finding.where === "key") parts.push(t("where_key"));
+      return parts.join(" · ");
+    }
+    const steps: string[] = [];
+    for (const step of finding.path ?? []) {
+      if (/^\d+$/.test(step) && steps.length) steps[steps.length - 1] += ` ${Number(step) + 1}`;
+      else steps.push(step);
+    }
+    return steps.slice(-4).join(" › ") + (finding.in_key ? ` · ${t("where_key")}` : "");
+  }
+
+  private _snippet(finding: Finding): TemplateResult {
+    const text = finding.snippet;
+    let at = finding.offset;
+    if (text.slice(at, at + finding.old.length) !== finding.old) at = text.indexOf(finding.old);
+    if (at < 0) {
+      return html`<span class="del">${finding.old}</span><span class="ins">${finding.new}</span>`;
+    }
+    let before = text.slice(0, at);
+    let after = text.slice(at + finding.old.length);
+    if (before.length > 70) before = `…${before.slice(-70)}`;
+    if (after.length > 70) after = `${after.slice(0, 70)}…`;
+    return html`${before}<span class="del">${finding.old}</span><span class="ins">${finding.new}</span>${after}`;
+  }
+
+  private _problem(problem: Problem): string {
+    const key = `problem_${problem.code}` as "problem_same_id";
+    return this._t(key, { id: problem.entity_id, detail: problem.detail });
+  }
+
+  private _renderGroup(source: Source): TemplateResult | typeof nothing {
+    if (!source.findings.length) return nothing;
+    const t = this._t;
+    const on = this._checked[source.name] ?? new Set<number>();
+    const open = this._expanded.has(source.name);
+    const shown = open ? source.findings : source.findings.slice(0, VISIBLE_PER_GROUP);
+    const hidden = source.findings.length - VISIBLE_PER_GROUP;
+    const title = this._sourceTitle(source);
+    return html`
+      <section class="card group" aria-label=${title}>
+        <div class="card-title">
+          <span class=${source.kind === "file" ? "mono" : ""}>${title}</span>
+          <span class="count">
+            ${on.size} / ${source.findings.length}
+          </span>
+        </div>
+        ${shown.map((finding) => {
+          const id = `f-${source.name}-${finding.index}`;
+          const checked = on.has(finding.index);
+          return html`<label class="finding ${checked ? "" : "off"}" for=${id}>
+            <input
+              id=${id}
+              type="checkbox"
+              .checked=${checked}
+              @change=${(event: Event) =>
+                this._toggle(source, finding, (event.target as HTMLInputElement).checked)}
+            />
+            <span class="body">
+              <span class="muted">${this._findingLabel(source, finding)}</span>
+              <span class="mono">${this._snippet(finding)}</span>
+            </span>
+            <span class="badge ${finding.confidence}">${t(finding.confidence)}</span>
+          </label>`;
+        })}
+        <div class="more">
+          ${hidden > 0
+            ? html`<button type="button" class="link" @click=${() => this._expand(source)}>
+                ${open ? t("show_less") : t("show_more", { n: hidden })}
+              </button>`
+            : nothing}
+          <span class="muted">
+            <button type="button" class="link" @click=${() => this._toggleAll(source, true)}>
+              ${t("select_all")}
+            </button>
+            /
+            <button type="button" class="link" @click=${() => this._toggleAll(source, false)}>
+              ${t("select_none")}
+            </button>
+          </span>
+        </div>
+      </section>
+    `;
+  }
+
+  private _renderPreview(): TemplateResult {
+    const t = this._t;
+    const preview = this._preview!;
+    const [oldId, newId] = Object.entries(preview.renames)[0] ?? ["", ""];
+    const summary = preview.summary;
+    const warnings = preview.sources.flatMap((source) =>
+      source.warnings.map((warning) => ({ source, warning })),
+    );
+    const selected = this._selected;
+    const label =
+      selected === 0 ? t("apply_0") : selected === 1 ? t("apply_1") : t("apply_n", { n: selected });
+    return html`
+      <div class="head">
+        <div class="step">${t("step", { n: 2 })} · ${t("step_preview")}</div>
+        <h1>${summary.places ? t("preview_heading") : t("preview_nothing")}</h1>
+        <div class="rename">
+          <span class="tag old">${oldId}</span>
+          <span class="muted" style="display:flex">${iconArrow}</span>
+          <span class="tag new">${newId}</span>
+        </div>
+      </div>
+      ${this._renderMessages()}
+      ${preview.problems.length
+        ? html`<div class="note error" role="alert">
+            ${iconWarn}
+            <div class="body">
+              <strong>${t("problems_heading")}</strong>
+              <ul>
+                ${preview.problems.map((problem) => html`<li>${this._problem(problem)}</li>`)}
+              </ul>
+            </div>
+          </div>`
+        : nothing}
+      ${summary.places
+        ? html`<div class="pills">
+            <span class="pill"><strong>${summary.places}</strong> ${t("pill_places")}</span>
+            <span class="pill"
+              ><strong>${preview.sources.filter((s) => s.findings.length).length}</strong>
+              ${t("pill_sources")}</span
+            >
+            ${summary.uncertain
+              ? html`<span class="pill"
+                  ><strong>${summary.uncertain}</strong> ${t("pill_uncertain")}</span
+                >`
+              : nothing}
+            ${summary.warnings
+              ? html`<span class="pill warn"
+                  >${summary.warnings === 1
+                    ? t("pill_manual_1")
+                    : t("pill_manual_n", { n: summary.warnings })}</span
+                >`
+              : nothing}
+          </div>`
+        : html`<p class="muted" style="margin:0">${t("nothing_text")}</p>`}
+      ${preview.sources.map((source) => this._renderGroup(source))}
+      ${warnings.length
+        ? html`<div class="note" role="note">
+            ${iconWarn}
+            <div class="body">
+              <strong>${t("manual_heading")}</strong>
+              <span>${t("manual_text")}</span>
+              <ul>
+                ${warnings.map(
+                  ({ source, warning }) =>
+                    html`<li>
+                      ${this._sourceTitle(source)}, ${t("line", { n: warning.line })}<br />
+                      <span class="mono">${warning.snippet}</span>
+                    </li>`,
+                )}
+              </ul>
+            </div>
+          </div>`
+        : nothing}
+      ${!preview.dashboards_readable
+        ? html`<p class="muted" style="margin:0">${t("dashboards_unreadable")}</p>`
+        : nothing}
+      ${preview.skipped_files.length
+        ? html`<p class="muted" style="margin:0">
+            ${t("skipped_files", { files: preview.skipped_files.join(", ") })}
+          </p>`
+        : nothing}
+      <div class="footer">
+        <span class="muted">${t("footer_hint")}</span>
+        <span class="actions">
+          <button
+            type="button"
+            class="btn"
+            ?disabled=${!!this._busy}
+            @click=${() => {
+              this._view = "form";
+              this._error = "";
+            }}
+          >
+            ${t("back")}
+          </button>
+          <button
+            type="button"
+            class="btn primary"
+            ?disabled=${!preview.ok || !!this._busy}
+            @click=${this._apply}
+          >
+            ${this._busy === "apply" ? t("applying") : label}
+          </button>
+        </span>
+      </div>
+    `;
+  }
+
+  private _renderResult(): TemplateResult {
+    const t = this._t;
+    const result = this._result!;
+    const changed = result.places_changed;
+    const newIds = Object.values(this._preview?.renames ?? {});
+    const left = result.places_left + result.warnings;
+    const lines: { ok: boolean; text: string }[] = [];
+    if (result.files_changed.length || result.dashboards_changed.length) {
+      lines.push({ ok: true, text: t("ok_backup") });
+      const files = result.files_changed.length;
+      const dashboards = result.dashboards_changed.length;
+      const parts = [
+        files ? (files === 1 ? t("files_1") : t("files_n", { n: files })) : "",
+        dashboards
+          ? dashboards === 1
+            ? t("dashboards_1")
+            : t("dashboards_n", { n: dashboards })
+          : "",
+      ].filter(Boolean);
+      lines.push({ ok: true, text: t("ok_changed", { what: parts.join(t("and")) }) });
+    }
+    if (result.files_changed.length) lines.push({ ok: true, text: t("ok_config") });
+    if (result.entities_renamed.length) lines.push({ ok: true, text: t("ok_renamed") });
+    if (result.reload === "ok") lines.push({ ok: true, text: t("ok_reload") });
+    if (result.reload === "failed") {
+      lines.push({ ok: false, text: t("bad_reload", { list: result.reload_failed.join(", ") }) });
+    }
+    if (result.verified === true) {
+      lines.push({
+        ok: true,
+        text: result.places_left ? t("ok_verified_left") : t("ok_verified_none"),
+      });
+    } else if (result.verified === false) {
+      lines.push({ ok: false, text: t("bad_verified", { n: result.places_left }) });
+    }
+    return html`
+      <div class="head">
+        <div class="step">${t("step", { n: 3 })} · ${t("step_done")}</div>
+        <h1>
+          ${changed === 0 ? t("done_0") : changed === 1 ? t("done_1") : t("done_n", { n: changed })}
+        </h1>
+        <span class="mono" style="color:var(--re-good-text)">${newIds.join(", ")}</span>
+      </div>
+      ${this._renderMessages()}
+      <div class="columns">
+        <ul class="card checks">
+          ${lines.map(
+            (line) =>
+              html`<li style=${line.ok ? "" : "color:var(--re-warn-text)"}>
+                ${line.ok ? iconCheck : iconWarn}<span>${line.text}</span>
+              </li>`,
+          )}
+        </ul>
+        <div class="stack">
+          ${left
+            ? html`<div class="note" role="note">
+                <div class="body">
+                  <strong
+                    >${left === 1 ? t("left_heading_1") : t("left_heading_n", { n: left })}</strong
+                  >
+                  <span>${t("left_text")}</span>
+                  ${this._renderLeft()}
+                </div>
+              </div>`
+            : nothing}
+          <div class="card panel-body">
+            <span>${t("undo_text")}</span>
+            <div class="actions">
+              <button
+                type="button"
+                class="btn"
+                ?disabled=${!!this._busy}
+                @click=${() => this._undo(result.job_id)}
+              >
+                ${this._busy === "undo" ? t("undoing") : t("undo")}
+              </button>
+              <button type="button" class="btn primary" @click=${this._another}>
+                ${t("another")}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /** The places that still need a look: unticked findings and run-time warnings. */
+  private _renderLeft(): TemplateResult | typeof nothing {
+    const preview = this._preview;
+    if (!preview) return nothing;
+    const t = this._t;
+    const items: TemplateResult[] = [];
+    for (const source of preview.sources) {
+      const on = this._checked[source.name] ?? new Set<number>();
+      for (const finding of source.findings) {
+        if (!on.has(finding.index)) {
+          items.push(
+            html`<li>
+              ${this._sourceTitle(source)}, ${this._findingLabel(source, finding)}
+            </li>`,
+          );
+        }
+      }
+      for (const warning of source.warnings) {
+        items.push(
+          html`<li>
+            ${this._sourceTitle(source)}, ${t("line", { n: warning.line })}<br />
+            <span class="mono">${warning.snippet}</span>
+          </li>`,
+        );
+      }
+    }
+    return items.length ? html`<ul>${items.slice(0, 12)}</ul>` : nothing;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "rename-everywhere-panel": RenameEverywherePanel;
+  }
+}

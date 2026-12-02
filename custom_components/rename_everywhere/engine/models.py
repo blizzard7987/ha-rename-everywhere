@@ -34,6 +34,8 @@ class Finding:
     """``value``, ``key``, ``text`` or ``comment``."""
     snippet: str
     """The line the match is on, for display."""
+    offset: int = 0
+    """Where the match starts inside ``snippet``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +52,8 @@ class TreeFinding:
     new: str
     confidence: Confidence
     snippet: str
+    offset: int = 0
+    """Where the match starts inside ``snippet``."""
 
 
 @dataclass(frozen=True, slots=True)

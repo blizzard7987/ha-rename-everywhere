@@ -118,6 +118,7 @@ def _finding(index: int, finding: Finding) -> dict[str, Any]:
         "confidence": finding.confidence.value,
         "where": finding.where,
         "snippet": finding.snippet,
+        "offset": finding.offset,
     }
 
 
@@ -130,4 +131,5 @@ def _tree_finding(index: int, finding: TreeFinding) -> dict[str, Any]:
         "new": finding.new,
         "confidence": finding.confidence.value,
         "snippet": finding.snippet,
+        "offset": finding.offset,
     }

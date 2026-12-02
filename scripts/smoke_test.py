@@ -8,6 +8,9 @@ afterwards.
 Run it with the Python of the environment Home Assistant is installed in:
 
     ~/ha-dev/venv/bin/python scripts/smoke_test.py
+
+With ``--demo`` it stops after the setup and leaves the instance running, to look at
+the page in a browser.
 """
 
 from __future__ import annotations
@@ -28,6 +31,8 @@ REPO = Path(__file__).resolve().parent.parent
 PORT = int(os.environ.get("SMOKE_PORT", "8129"))
 BASE = f"http://127.0.0.1:{PORT}"
 CLIENT_ID = f"{BASE}/"
+
+DEMO = "--demo" in sys.argv
 
 OLD = "sensor.old_name"
 NEW = "sensor.living_room_temperature"
@@ -124,6 +129,14 @@ class Client:
             token = (await response.json())["access_token"]
         self.headers = {"Authorization": f"Bearer {token}"}
         self.token = token
+        # The remaining steps, so a browser lands on the page and not in the wizard.
+        steps = {
+            "core_config": {},
+            "analytics": {},
+            "integration": {"client_id": CLIENT_ID, "redirect_uri": f"{BASE}/?auth_callback=1"},
+        }
+        for step, body in steps.items():
+            await self.post(f"/api/onboarding/{step}", body)
 
     async def wait_until_running(self) -> None:
         for _ in range(240):
@@ -197,6 +210,21 @@ async def run(config_dir: Path, process: subprocess.Popen[bytes]) -> None:
         await client.ws(type="lovelace/config/save", config=DASHBOARD)
         check(await state(client, OLD) == "21", "sensor exists under its old ID")
         check(await state(client, "sensor.double") == "42.0", "dependent sensor works")
+
+        if DEMO:
+            # A fresh instance comes with a few areas; put the sensor into the first.
+            areas = await client.ws(type="config/area_registry/list")
+            if areas:
+                await client.ws(
+                    type="config/entity_registry/update",
+                    entity_id=OLD,
+                    area_id=areas[0]["area_id"],
+                )
+            print()
+            print(f"Demo instance is running: {BASE}/rename-everywhere")
+            print("Sign in with user  smoke  and password  smoke-test-only")
+            print("Stop with Ctrl+C. The folder is thrown away afterwards.")
+            await asyncio.Event().wait()
 
         print("Preview")
         preview = await client.action("preview", entity_id=OLD, new_entity_id=NEW)
@@ -282,7 +310,11 @@ def main() -> int:
     )
     failed = False
     try:
-        asyncio.run(run(config_dir, process))
+        try:
+            asyncio.run(run(config_dir, process))
+        except KeyboardInterrupt:
+            if not DEMO:
+                raise
         print(f"\nAll {_checks} checks passed.")
     except Exception as err:
         failed = True

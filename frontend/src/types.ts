@@ -1,0 +1,125 @@
+// The parts of Home Assistant's frontend object this page uses.
+
+export interface HassEntityState {
+  entity_id: string;
+  state: string;
+  attributes: { friendly_name?: string; [key: string]: unknown };
+}
+
+export interface RegistryEntity {
+  entity_id: string;
+  name?: string | null;
+  area_id?: string | null;
+  device_id?: string | null;
+  platform?: string;
+  hidden?: boolean;
+}
+
+export interface HomeAssistant {
+  states: Record<string, HassEntityState>;
+  entities: Record<string, RegistryEntity>;
+  devices: Record<string, { name?: string | null; name_by_user?: string | null; area_id?: string | null }>;
+  areas: Record<string, { name: string }>;
+  panels: Record<string, { title?: string | null; url_path?: string }>;
+  language: string;
+  locale?: { language: string };
+  callWS<T>(message: Record<string, unknown>): Promise<T>;
+}
+
+// What the integration's actions return.
+
+export type Confidence = "certain" | "likely" | "uncertain";
+
+export interface Finding {
+  index: number;
+  line?: number;
+  column?: number;
+  where?: "value" | "key" | "text" | "comment";
+  path?: string[];
+  in_key?: boolean;
+  old: string;
+  new: string;
+  confidence: Confidence;
+  snippet: string;
+  offset: number;
+}
+
+export interface Warning {
+  entity_id: string;
+  line: number;
+  kind: string;
+  snippet: string;
+}
+
+export interface Source {
+  name: string;
+  kind: "file" | "dashboard";
+  findings: Finding[];
+  warnings: Warning[];
+}
+
+export interface Problem {
+  code: string;
+  entity_id: string;
+  detail: string;
+}
+
+export interface Preview {
+  plan_id: string;
+  ok: boolean;
+  renames: Record<string, string>;
+  problems: Problem[];
+  summary: {
+    places: number;
+    certain: number;
+    likely: number;
+    uncertain: number;
+    warnings: number;
+    sources: number;
+  };
+  sources: Source[];
+  skipped_files: string[];
+  dashboards_readable: boolean;
+}
+
+export interface ApplyResult {
+  job_id: string;
+  status: string;
+  places_changed: number;
+  places_left: number;
+  verified: boolean | null;
+  warnings: number;
+  files_changed: string[];
+  dashboards_changed: string[];
+  entities_renamed: [string, string][];
+  reload: "ok" | "failed" | "skipped";
+  reload_failed: string[];
+  restart_recommended: boolean;
+}
+
+export interface UndoResult {
+  job_id: string;
+  status: string;
+  files_restored: string[];
+  dashboards_restored: string[];
+  entities_not_restored: [string, string][];
+  reload: "ok" | "failed" | "skipped";
+  reload_failed: string[];
+  restart_recommended: boolean;
+}
+
+export interface Job {
+  job_id: string;
+  created: string | null;
+  status: "in_progress" | "done" | "rolled_back" | "undone";
+  renames: Record<string, string>;
+  places: number;
+  files: string[];
+  dashboards: string[];
+}
+
+export interface ActionError {
+  code?: string;
+  message?: string;
+  translation_key?: string;
+}

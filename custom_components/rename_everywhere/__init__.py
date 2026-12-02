@@ -88,6 +88,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_register_admin_service(
             hass, DOMAIN, name, handler, schema=schema, supports_response=response
         )
+
+    # The page needs the frontend. Without it the actions above still work.
+    if "frontend" in hass.config.components:
+        from .panel import async_register_panel
+
+        await async_register_panel(hass)
     return True
 
 
@@ -96,4 +102,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     for name in SERVICES:
         hass.services.async_remove(DOMAIN, name)
     hass.data.pop(DOMAIN, None)
+    if "frontend" in hass.config.components:
+        from .panel import async_remove_panel
+
+        async_remove_panel(hass)
     return True
