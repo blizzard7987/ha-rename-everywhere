@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Rename Everywhere",
+        "description": "Rename entity IDs and update every place that uses them. Nothing is changed until you confirm a preview."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Rename Everywhere is already set up."
+    }
+  }
+}
