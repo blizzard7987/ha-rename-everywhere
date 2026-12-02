@@ -22,18 +22,47 @@ def test_javascript_template_literal() -> None:
     assert _kinds(text, "sensor.hall_kitchen") == []
 
 
+def test_javascript_template_literal_with_fixed_ending() -> None:
+    text = "value: '[[[ return states[`sensor.room_${r}_temperature`].state; ]]]'\n"
+
+    assert _kinds(text, "sensor.room_kitchen_temperature") == ["prefix"]
+    assert _kinds(text, "sensor.room_kitchen_humidity") == []
+
+
 def test_javascript_concatenation() -> None:
     text = "value: \"[[[ return states['sensor.room_' + r].state; ]]]\"\n"
 
     assert _kinds(text, "sensor.room_kitchen") == ["prefix"]
 
 
-def test_domain_prefix_and_suffix() -> None:
+def test_fixed_ending_rules_out_other_entities() -> None:
     text = "state: \"{{ is_state('binary_sensor.' ~ trigger.id ~ '_window', 'on') }}\"\n"
 
-    assert _kinds(text, "binary_sensor.bath_window") == ["prefix", "suffix"]
-    assert _kinds(text, "binary_sensor.bath_door") == ["prefix"]
+    assert _kinds(text, "binary_sensor.bath_window") == ["prefix"]
+    assert _kinds(text, "binary_sensor.bath_door") == []
     assert _kinds(text, "sensor.bath_window") == []
+
+
+def test_only_the_domain_is_fixed() -> None:
+    text = "state: \"{{ states('sensor.' ~ name) }}\"\n"
+
+    assert _kinds(text, "sensor.anything") == ["domain"]
+    assert _kinds(text, "light.anything") == []
+
+
+def test_a_literal_that_is_not_concatenated_is_no_warning() -> None:
+    text = (
+        "ids: \"{{ states.sensor | map(attribute='entity_id') | list }}\"\nnote: 'sensor.room_'\n"
+    )
+
+    assert _kinds(text, "sensor.room_kitchen") == []
+
+
+def test_suffix_without_a_domain_on_the_line() -> None:
+    text = "state: \"{{ states(entity_prefix ~ '_window') }}\"\n"
+
+    assert _kinds(text, "binary_sensor.bath_window") == ["suffix"]
+    assert _kinds(text, "binary_sensor.bath_door") == []
 
 
 def test_selection_by_pattern() -> None:
