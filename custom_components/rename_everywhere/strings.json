@@ -9,5 +9,33 @@
     "abort": {
       "single_instance_allowed": "Rename Everywhere is already set up."
     }
+  },
+  "services": {
+    "preview": {
+      "name": "Preview a rename",
+      "description": "Shows every place that would change if an entity ID were renamed. Nothing is changed.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "The entity to rename."
+        },
+        "new_entity_id": {
+          "name": "New entity ID",
+          "description": "The ID the entity should get, including the domain."
+        },
+        "renames": {
+          "name": "Several renames",
+          "description": "Pairs of current ID and new ID, to preview several renames at once."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "both_ids_needed": {
+      "message": "Give both the entity and its new ID."
+    },
+    "nothing_to_do": {
+      "message": "Give an entity and its new ID, or a list of renames."
+    }
   }
 }

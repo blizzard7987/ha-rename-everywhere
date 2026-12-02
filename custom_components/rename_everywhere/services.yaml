@@ -1,0 +1,14 @@
+preview:
+  fields:
+    entity_id:
+      example: light.awox_tlsr82xx
+      selector:
+        entity:
+    new_entity_id:
+      example: light.living_room_ceiling
+      selector:
+        text:
+    renames:
+      example: '{"light.one": "light.kitchen", "light.two": "light.hall"}'
+      selector:
+        object:

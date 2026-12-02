@@ -1,6 +1,7 @@
 {
   "domain": "rename_everywhere",
   "name": "Rename Everywhere",
+  "after_dependencies": ["lovelace"],
   "codeowners": ["@blizzard7987"],
   "config_flow": true,
   "documentation": "https://github.com/blizzard7987/ha-rename-everywhere",

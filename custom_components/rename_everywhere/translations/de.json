@@ -9,5 +9,33 @@
     "abort": {
       "single_instance_allowed": "Rename Everywhere ist bereits eingerichtet."
     }
+  },
+  "services": {
+    "preview": {
+      "name": "Umbenennung in der Vorschau zeigen",
+      "description": "Zeigt jede Stelle, die sich ändern würde, wenn eine Entitäts-ID umbenannt wird. Es wird nichts geändert.",
+      "fields": {
+        "entity_id": {
+          "name": "Entität",
+          "description": "Die Entität, die umbenannt werden soll."
+        },
+        "new_entity_id": {
+          "name": "Neue Entitäts-ID",
+          "description": "Die ID, die die Entität bekommen soll, mit Domain."
+        },
+        "renames": {
+          "name": "Mehrere Umbenennungen",
+          "description": "Paare aus bisheriger und neuer ID, um mehrere Umbenennungen auf einmal anzusehen."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "both_ids_needed": {
+      "message": "Bitte die Entität und ihre neue ID angeben."
+    },
+    "nothing_to_do": {
+      "message": "Bitte eine Entität mit neuer ID oder eine Liste von Umbenennungen angeben."
+    }
   }
 }
