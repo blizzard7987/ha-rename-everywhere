@@ -248,12 +248,32 @@ class RenameManager:
             await async_reload_all(hass) if texts else (RELOAD_SKIPPED, [])
         )
         manifest["reload"] = reload_state
+
+        # 7. Search again: only the places that were left out on purpose may remain.
+        # With a swap every new ID is also an old one, so a second search says nothing.
+        places_left = plan.count() - places
+        verified: bool | None = None
+        if not set(plan.renames) & set(plan.renames.values()):
+            found = (await async_collect(hass, plan.renames)).plan.count()
+            verified = found == places_left
+            if not verified:
+                _LOGGER.warning(
+                    "After the rename %s places still use an old ID, expected %s",
+                    found,
+                    places_left,
+                )
+                places_left = found
+        manifest["places_left"] = places_left
+        manifest["verified"] = verified
         await self._finish(folder, manifest, backup.STATUS_DONE)
 
         return {
             "job_id": job_id,
             "status": backup.STATUS_DONE,
             "places_changed": places,
+            "places_left": places_left,
+            "verified": verified,
+            "warnings": plan.warning_count,
             "files_changed": list(texts),
             "dashboards_changed": list(boards),
             "entities_renamed": [list(step) for step in steps],

@@ -109,6 +109,9 @@ async def test_apply_changes_files_registry_and_dashboard(
 
     assert result["status"] == "done"
     assert result["places_changed"] == 4
+    # The comment is left; a second search finds exactly that one place.
+    assert result["places_left"] == 1
+    assert result["verified"] is True
     assert sorted(result["files_changed"]) == [MACRO_FILE, PACKAGE_FILE]
     assert result["dashboards_changed"] == [DASHBOARD]
     assert result["entities_renamed"] == [[OLD, NEW]]
@@ -152,6 +155,8 @@ async def test_apply_can_include_uncertain_places(
     result = await _call(hass, "apply", plan_id=await _plan(hass), include_uncertain=True)
 
     assert result["places_changed"] == 5
+    assert result["places_left"] == 0
+    assert result["verified"] is True
     assert _read(config_dir, PACKAGE_FILE) == PACKAGE.replace(OLD, NEW)
 
 
@@ -391,6 +396,7 @@ async def test_two_entities_can_swap_ids_and_swap_back(
         "scene:\n  - name: Both\n    entities:\n      light.right: on\n      light.left: off\n"
     )
     assert len(applied["entities_renamed"]) == 3
+    assert applied["verified"] is None
 
     await _call(hass, "undo", job_id=applied["job_id"])
 
