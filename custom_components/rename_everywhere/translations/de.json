@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Rename Everywhere",
+        "description": "Entitäts-IDs umbenennen und jede Stelle anpassen, die sie verwendet. Geändert wird erst, wenn du eine Vorschau bestätigst."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Rename Everywhere ist bereits eingerichtet."
+    }
+  }
+}
