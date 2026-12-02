@@ -56,6 +56,7 @@ export interface Source {
   kind: "file" | "dashboard";
   findings: Finding[];
   warnings: Warning[];
+  action_calls: number;
 }
 
 export interface Problem {
@@ -75,6 +76,7 @@ export interface Preview {
     likely: number;
     uncertain: number;
     warnings: number;
+    action_calls: number;
     sources: number;
   };
   sources: Source[];

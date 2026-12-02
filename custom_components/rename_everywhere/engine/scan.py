@@ -81,11 +81,21 @@ def _classify(value: str, entity_id: str, key: str | None, is_key: bool) -> Conf
     return Confidence.LIKELY
 
 
-def scan_text(text: str, renames: Mapping[str, str], *, is_yaml: bool = True) -> list[Finding]:
+def scan_text(
+    text: str,
+    renames: Mapping[str, str],
+    *,
+    is_yaml: bool = True,
+    action_calls: list[str] | None = None,
+) -> list[Finding]:
     """Find every reference to the IDs in ``renames`` in one text file.
 
     Positions refer to ``text`` as given, so findings can be applied without the
     file ever being re-serialised. Comments, quoting and line endings stay as they are.
+
+    A place that calls one of the IDs as an action is not a finding, because the
+    action keeps its name when the entity is renamed. If ``action_calls`` is given,
+    the ID of every such place is added to it, so the user can be told about them.
     """
     if not renames:
         return []
@@ -116,6 +126,8 @@ def scan_text(text: str, renames: Mapping[str, str], *, is_yaml: bool = True) ->
             confidence, where = Confidence.UNCERTAIN, "comment"
 
         if confidence is None:
+            if action_calls is not None:
+                action_calls.append(old)
             continue
         if doubtful and confidence is not Confidence.UNCERTAIN:
             confidence = Confidence.UNCERTAIN
@@ -141,10 +153,13 @@ def scan_text(text: str, renames: Mapping[str, str], *, is_yaml: bool = True) ->
     return findings
 
 
-def scan_tree(data: Any, renames: Mapping[str, str]) -> list[TreeFinding]:
+def scan_tree(
+    data: Any, renames: Mapping[str, str], *, action_calls: list[str] | None = None
+) -> list[TreeFinding]:
     """Find every reference in parsed data such as a stored dashboard.
 
     Mapping keys are checked too: a dashboard or a helper may use an ID as a key.
+    ``action_calls`` works as in :func:`scan_text`.
     """
     if not renames:
         return []
@@ -156,6 +171,8 @@ def scan_tree(data: Any, renames: Mapping[str, str]) -> list[TreeFinding]:
             old = value[start:end]
             confidence = _classify(value, old, key, in_key)
             if confidence is None:
+                if action_calls is not None:
+                    action_calls.append(old)
                 continue
             if doubtful:
                 confidence = Confidence.UNCERTAIN

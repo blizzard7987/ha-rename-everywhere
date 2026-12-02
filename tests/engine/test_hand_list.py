@@ -93,13 +93,17 @@ def _files() -> dict[str, str]:
 def test_the_engine_finds_what_a_reader_finds(entity_id: str) -> None:
     renames = {entity_id: entity_id + "_renamed"}
     found: dict[str, dict[int, str]] = {}
+    calls: list[str] = []
     for name, text in _files().items():
-        for finding in scan_text(text, renames, is_yaml=name.endswith(".yaml")):
+        is_yaml = name.endswith(".yaml")
+        for finding in scan_text(text, renames, is_yaml=is_yaml, action_calls=calls):
             lines = found.setdefault(name, {})
             assert finding.line not in lines, f"two findings on {name}:{finding.line}"
             lines[finding.line] = finding.confidence.value
 
     assert found == EXPECTED[entity_id]
+    left_alone = NOT_TO_BE_TOUCHED.get(entity_id, {})
+    assert len(calls) == sum(len(lines) for lines in left_alone.values())
 
 
 @pytest.mark.parametrize("entity_id", sorted(NOT_TO_BE_TOUCHED))

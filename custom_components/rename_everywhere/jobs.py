@@ -141,6 +141,8 @@ class RenameManager:
         dashboards = async_get_storage_dashboards(hass) or {}
         boards: dict[str, tuple[Any, Any, Any]] = {}
         for change in plan.tree_changes:
+            if not change.findings:
+                continue
             dashboard = dashboards.get(change.name)
             current = await async_load_dashboard(dashboard) if dashboard is not None else None
             if current is None:

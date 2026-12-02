@@ -63,6 +63,10 @@ const en = {
   manual_heading: "Please check by hand",
   manual_text:
     "These places put an ID together while they run. They may mean this entity and cannot be changed automatically.",
+  kept_1:
+    "1 action call stays as it is. Home Assistant names a script\u2019s action after its key in the file, not after its entity ID, so the call keeps working.",
+  kept_n:
+    "{n} action calls stay as they are. Home Assistant names a script\u2019s action after its key in the file, not after its entity ID, so the calls keep working.",
   problems_heading: "This rename is not possible",
   problem_invalid_old_id: "{id} is not a valid entity ID.",
   problem_invalid_new_id: "{detail} is not a valid entity ID.",
@@ -174,6 +178,10 @@ const de: Texts = {
   manual_heading: "Bitte von Hand prüfen",
   manual_text:
     "Diese Stellen setzen eine ID erst beim Ausführen zusammen. Sie können diese Entität meinen und lassen sich nicht automatisch ändern.",
+  kept_1:
+    "1 Aktionsaufruf bleibt, wie er ist. Home Assistant benennt die Aktion eines Skripts nach seinem Schl\u00fcssel in der Datei, nicht nach der Entit\u00e4ts-ID. Der Aufruf funktioniert deshalb weiter.",
+  kept_n:
+    "{n} Aktionsaufrufe bleiben, wie sie sind. Home Assistant benennt die Aktion eines Skripts nach seinem Schl\u00fcssel in der Datei, nicht nach der Entit\u00e4ts-ID. Die Aufrufe funktionieren deshalb weiter.",
   problems_heading: "Diese Umbenennung ist nicht möglich",
   problem_invalid_old_id: "{id} ist keine gültige Entitäts-ID.",
   problem_invalid_new_id: "{detail} ist keine gültige Entitäts-ID.",
@@ -226,8 +234,13 @@ export type TextKey = keyof Texts;
 
 const languages: Record<string, Texts> = { en, de };
 
-export function translator(language: string | undefined) {
-  const texts = languages[(language ?? "en").split("-")[0]] ?? en;
+/** The language code Home Assistant is set to, or English if it is unusable. */
+export function languageCode(language: unknown): string {
+  return typeof language === "string" && language ? language : "en";
+}
+
+export function translator(language: unknown) {
+  const texts = languages[languageCode(language).split("-")[0]] ?? en;
   return (key: TextKey, values: Record<string, string | number> = {}): string =>
     (texts[key] ?? en[key]).replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
 }

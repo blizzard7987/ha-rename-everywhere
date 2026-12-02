@@ -82,6 +82,7 @@ async def test_preview_lists_every_place(hass: HomeAssistant, setup: None) -> No
         "likely": 2,
         "uncertain": 1,
         "warnings": 0,
+        "action_calls": 0,
         "sources": 3,
     }
     names = {source["name"]: source["kind"] for source in result["sources"]}

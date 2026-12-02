@@ -462,6 +462,11 @@ export const styles = css`
     border-color: color-mix(in srgb, var(--re-bad) 50%, var(--re-card));
     color: var(--re-bad-text);
   }
+  .note.info {
+    background: var(--re-accent-bg);
+    border-color: color-mix(in srgb, var(--re-accent) 40%, var(--re-card));
+    color: var(--re-accent-text);
+  }
   .note.good {
     background: var(--re-good-bg);
     border-color: color-mix(in srgb, var(--re-good) 45%, var(--re-card));

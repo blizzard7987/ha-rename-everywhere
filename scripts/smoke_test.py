@@ -10,7 +10,8 @@ Run it with the Python of the environment Home Assistant is installed in:
     ~/ha-dev/venv/bin/python scripts/smoke_test.py
 
 With ``--demo`` it stops after the setup and leaves the instance running, to look at
-the page in a browser.
+the page in a browser. The demo runs on the excerpts of a real configuration in
+``tests/fixtures/config``; ``--config <folder>`` takes another configuration folder.
 """
 
 from __future__ import annotations
@@ -33,6 +34,11 @@ BASE = f"http://127.0.0.1:{PORT}"
 CLIENT_ID = f"{BASE}/"
 
 DEMO = "--demo" in sys.argv
+DEMO_CONFIG = (
+    Path(sys.argv[sys.argv.index("--config") + 1])
+    if "--config" in sys.argv
+    else REPO / "tests" / "fixtures" / "config"
+)
 
 OLD = "sensor.old_name"
 NEW = "sensor.living_room_temperature"
@@ -186,7 +192,32 @@ async def state(client: Client, entity_id: str) -> str | None:
     return found["state"] if found else None
 
 
-async def run(config_dir: Path, process: subprocess.Popen[bytes]) -> None:
+def write_demo_config(config_dir: Path) -> dict[str, Any]:
+    """Copy a real configuration into the folder and return its dashboard."""
+    import yaml  # comes with Home Assistant
+
+    lines = ["homeassistant:"]
+    if (DEMO_CONFIG / "packages").is_dir():
+        shutil.copytree(DEMO_CONFIG / "packages", config_dir / "packages")
+        lines.append("  packages: !include_dir_named packages")
+    lines += ["http:", f"  server_port: {PORT}", "frontend:"]
+    if (DEMO_CONFIG / "custom_templates").is_dir():
+        shutil.copytree(DEMO_CONFIG / "custom_templates", config_dir / "custom_templates")
+    for domain, name in (("script", "scripts.yaml"), ("automation", "automations.yaml")):
+        if (DEMO_CONFIG / name).is_file():
+            shutil.copy(DEMO_CONFIG / name, config_dir / name)
+            lines.append(f"{domain}: !include {name}")
+    (config_dir / "configuration.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    for name in ("dashboard.yaml", "dashboard-neu.yaml"):
+        if (DEMO_CONFIG / name).is_file():
+            return yaml.safe_load((DEMO_CONFIG / name).read_text(encoding="utf-8"))
+    return DASHBOARD
+
+
+async def run(
+    config_dir: Path, process: subprocess.Popen[bytes], dashboard: dict[str, Any]
+) -> None:
     package = config_dir / "packages" / "smoke.yaml"
     macros = config_dir / "custom_templates" / "smoke.jinja"
 
@@ -207,24 +238,19 @@ async def run(config_dir: Path, process: subprocess.Popen[bytes]) -> None:
             )
         check(status == 200 and flow.get("type") == "create_entry", "integration set up")
 
-        await client.ws(type="lovelace/config/save", config=DASHBOARD)
-        check(await state(client, OLD) == "21", "sensor exists under its old ID")
-        check(await state(client, "sensor.double") == "42.0", "dependent sensor works")
+        await client.ws(type="lovelace/config/save", config=dashboard)
 
         if DEMO:
-            # A fresh instance comes with a few areas; put the sensor into the first.
-            areas = await client.ws(type="config/area_registry/list")
-            if areas:
-                await client.ws(
-                    type="config/entity_registry/update",
-                    entity_id=OLD,
-                    area_id=areas[0]["area_id"],
-                )
+            entities = await client.ws(type="config/entity_registry/list")
+            print(f"{len(entities)} entities can be renamed")
             print()
             print(f"Demo instance is running: {BASE}/rename-everywhere")
             print("Sign in with user  smoke  and password  smoke-test-only")
             print("Stop with Ctrl+C. The folder is thrown away afterwards.")
             await asyncio.Event().wait()
+
+        check(await state(client, OLD) == "21", "sensor exists under its old ID")
+        check(await state(client, "sensor.double") == "42.0", "dependent sensor works")
 
         print("Preview")
         preview = await client.action("preview", entity_id=OLD, new_entity_id=NEW)
@@ -293,11 +319,15 @@ async def run(config_dir: Path, process: subprocess.Popen[bytes]) -> None:
 
 def main() -> int:
     config_dir = Path(tempfile.mkdtemp(prefix="rename-everywhere-smoke-"))
-    (config_dir / "configuration.yaml").write_text(CONFIGURATION, encoding="utf-8")
-    (config_dir / "packages").mkdir()
-    (config_dir / "packages" / "smoke.yaml").write_text(PACKAGE, encoding="utf-8")
-    (config_dir / "custom_templates").mkdir()
-    (config_dir / "custom_templates" / "smoke.jinja").write_text(MACROS, encoding="utf-8")
+    if DEMO:
+        dashboard = write_demo_config(config_dir)
+    else:
+        dashboard = DASHBOARD
+        (config_dir / "configuration.yaml").write_text(CONFIGURATION, encoding="utf-8")
+        (config_dir / "packages").mkdir()
+        (config_dir / "packages" / "smoke.yaml").write_text(PACKAGE, encoding="utf-8")
+        (config_dir / "custom_templates").mkdir()
+        (config_dir / "custom_templates" / "smoke.jinja").write_text(MACROS, encoding="utf-8")
     (config_dir / "custom_components").mkdir()
     (config_dir / "custom_components" / "rename_everywhere").symlink_to(
         REPO / "custom_components" / "rename_everywhere", target_is_directory=True
@@ -311,7 +341,7 @@ def main() -> int:
     failed = False
     try:
         try:
-            asyncio.run(run(config_dir, process))
+            asyncio.run(run(config_dir, process, dashboard))
         except KeyboardInterrupt:
             if not DEMO:
                 raise

@@ -66,6 +66,7 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
             {
                 "name": change.name,
                 "kind": "file",
+                "action_calls": change.action_calls,
                 "findings": [_finding(i, f) for i, f in enumerate(change.findings)],
                 "warnings": [
                     {
@@ -83,6 +84,7 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
             {
                 "name": change.name,
                 "kind": "dashboard",
+                "action_calls": change.action_calls,
                 "findings": [_tree_finding(i, f) for i, f in enumerate(change.findings)],
                 "warnings": [],
             }
@@ -100,6 +102,7 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
             "likely": plan.count(Confidence.LIKELY),
             "uncertain": plan.count(Confidence.UNCERTAIN),
             "warnings": plan.warning_count,
+            "action_calls": plan.action_call_count,
             "sources": len(sources),
         },
         "sources": sources,

@@ -47,6 +47,8 @@ class TextChange:
     findings: tuple[Finding, ...]
     warnings: tuple[tuple[str, DynamicWarning], ...] = ()
     """Pairs of the entity ID concerned and the place that may build it."""
+    action_calls: int = 0
+    """Places that call one of the IDs as an action. They stay as they are."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +58,7 @@ class TreeChange:
     name: str
     digest: str
     findings: tuple[TreeFinding, ...]
+    action_calls: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +91,11 @@ class Plan:
     def warning_count(self) -> int:
         """Number of places that may build one of the IDs at run time."""
         return sum(len(change.warnings) for change in self.text_changes)
+
+    @property
+    def action_call_count(self) -> int:
+        """Number of places that call one of the IDs as an action and stay as they are."""
+        return sum(c.action_calls for c in (*self.text_changes, *self.tree_changes))
 
     def change_for(self, name: str) -> TextChange | TreeChange | None:
         """Return the change recorded for a source, if it has one."""
@@ -157,20 +165,24 @@ def build_plan(
 
     text_changes: list[TextChange] = []
     for source in texts:
-        findings = scan_text(source.text, valid, is_yaml=source.is_yaml)
+        calls: list[str] = []
+        findings = scan_text(source.text, valid, is_yaml=source.is_yaml, action_calls=calls)
         warnings = tuple(
             (old, warning) for old in valid for warning in find_dynamic_warnings(source.text, old)
         )
-        if findings or warnings:
+        if findings or warnings or calls:
             text_changes.append(
-                TextChange(source.name, text_digest(source.text), tuple(findings), warnings)
+                TextChange(
+                    source.name, text_digest(source.text), tuple(findings), warnings, len(calls)
+                )
             )
 
     tree_changes: list[TreeChange] = []
     for name, data in (trees or {}).items():
-        findings = scan_tree(data, valid)
-        if findings:
-            tree_changes.append(TreeChange(name, tree_digest(data), tuple(findings)))
+        calls = []
+        findings = scan_tree(data, valid, action_calls=calls)
+        if findings or calls:
+            tree_changes.append(TreeChange(name, tree_digest(data), tuple(findings), len(calls)))
 
     by_name: dict[str, TextChange | TreeChange] = {c.name: c for c in text_changes}
     by_name.update({c.name: c for c in tree_changes})

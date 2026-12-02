@@ -1,7 +1,7 @@
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
-import { translator, type Translate } from "./i18n";
+import { languageCode, translator, type Translate } from "./i18n";
 import { MARK_SHAPES } from "./mark";
 import { styles } from "./styles";
 import type {
@@ -75,15 +75,22 @@ export class RenameEverywherePanel extends LitElement {
 
   private _loaded = false;
 
+  private get _language(): string {
+    return languageCode(this.hass?.locale?.language ?? this.hass?.language);
+  }
+
   private get _t(): Translate {
-    return translator(this.hass?.locale?.language ?? this.hass?.language);
+    return translator(this._language);
   }
 
   /** Home Assistant hands over a new `hass` on every state change. Only the first matters here. */
   protected shouldUpdate(changed: PropertyValues): boolean {
     if (changed.size === 1 && changed.has("hass")) {
       const before = changed.get("hass") as HomeAssistant | undefined;
-      return !before || before.language !== this.hass.language;
+      return (
+        !before ||
+        languageCode(before.locale?.language ?? before.language) !== this._language
+      );
     }
     return true;
   }
@@ -573,7 +580,7 @@ export class RenameEverywherePanel extends LitElement {
     if (!job.created) return "";
     const date = new Date(job.created);
     if (Number.isNaN(date.getTime())) return "";
-    return new Intl.DateTimeFormat(this.hass.locale?.language ?? this.hass.language, {
+    return new Intl.DateTimeFormat(this._language, {
       dateStyle: "medium",
       timeStyle: "short",
     }).format(date);
@@ -641,7 +648,8 @@ export class RenameEverywherePanel extends LitElement {
       if (/^\d+$/.test(step) && steps.length) steps[steps.length - 1] += ` ${Number(step) + 1}`;
       else steps.push(step);
     }
-    return steps.slice(-4).join(" › ") + (finding.in_key ? ` · ${t("where_key")}` : "");
+    const shown = (steps.length > 4 ? "… › " : "") + steps.slice(-4).join(" › ");
+    return shown + (finding.in_key ? ` · ${t("where_key")}` : "");
   }
 
   private _snippet(finding: Finding): TemplateResult {
@@ -772,6 +780,17 @@ export class RenameEverywherePanel extends LitElement {
           </div>`
         : html`<p class="muted" style="margin:0">${t("nothing_text")}</p>`}
       ${preview.sources.map((source) => this._renderGroup(source))}
+      ${summary.action_calls
+        ? html`<div class="note info" role="note">
+            <div class="body">
+              <span
+                >${summary.action_calls === 1
+                  ? t("kept_1")
+                  : t("kept_n", { n: summary.action_calls })}</span
+              >
+            </div>
+          </div>`
+        : nothing}
       ${warnings.length
         ? html`<div class="note" role="note">
             ${iconWarn}
