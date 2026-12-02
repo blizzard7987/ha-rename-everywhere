@@ -543,7 +543,14 @@ var Te=Object.defineProperty;var Ne=Object.getOwnPropertyDescriptor;var f=(o,t,e
     }
     .footer {
       margin: auto -16px 0;
-      padding: 12px 16px;
+      padding: 10px 16px;
+    }
+    /* The screen is short: the buttons matter more than the reassurance. */
+    .footer > .muted {
+      display: none;
+    }
+    .footer .btn {
+      flex: 1 1 auto;
     }
     h1 {
       font-size: 22px;
