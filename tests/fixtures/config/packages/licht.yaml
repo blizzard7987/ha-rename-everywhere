@@ -1,0 +1,524 @@
+# =============================================================================
+#  Licht  -  DreamView folgt dem Fernseher, Wandschalter
+#  Ablage:  packages/licht.yaml
+#
+#  Zwei Teile: das DreamView-Hintergrundlicht folgt dem Fernseher, und die
+#  Wandschalter fuer Wohnzimmerlicht und Esstisch laufen ueber Aqara
+#  Reed-Kontakte. Die Wandschalter stehen am Ende der Datei.
+#
+#  Vom urspruenglichen Plan blieb nur dieser Punkt. Gestrichen wurden die
+#  Sonnenuntergangsautomation, der Kino-Modus mit Szenen-Momentaufnahme und
+#  die adaptive Farbtemperatur - letztere, weil sie alle 30 Minuten gegen
+#  jede Handeinstellung gearbeitet haette.
+#
+#  Der Fernseher ist ueber ZWEI Integrationen eingebunden, beide auf dasselbe
+#  Geraet:
+#    media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005  Sony Bravia
+#    media_player.tv_wohnzimmer                          Google Cast
+#
+#  Ausgeloest und geprueft wird ausschliesslich ueber BRAVIA. Google Cast
+#  weiss nur, ob gerade gecastet wird, und meldet beim Fernsehen ueber HDMI
+#  nichts.
+#
+#  Eine dritte Integration, Android TV Remote, wurde am 9.9.2026 entfernt.
+#  Sie flatterte im Standby des Fernsehers dauernd zwischen "unavailable"
+#  und "off". Zustandswechsel ueber 13,5 Stunden an diesem Tag:
+#
+#    Sony Bravia                1
+#    Android TV Remote        151
+#    Google Cast              266
+#
+#  Der eine Bravia-Wechsel war das echte Einschalten. Alle 46
+#  Fehlausloesungen der Abschaltautomation an diesem Tag kamen dagegen von
+#  media_player.tv_wohnzimmer_2, keine einzige von Bravia. Ihr einziger
+#  Vorteil war, das Einschalten rund 20 Sekunden vor Bravia zu melden - das
+#  wog die Fehlausloesungen nicht auf.
+#
+#  Der Fernseher wird hier nur gelesen. Geschaltet wird er allein in
+#  anwesenheit.yaml, ebenfalls ueber Bravia.
+#
+#  Zum DreamView T1: das Geraet behaelt seinen Betriebsmodus ueber das
+#  Ausschalten hinweg. Ein einfaches light.turn_on holt es im Filmmodus
+#  zurueck - genau der Weg, der von Hand ueber den Dashboard-Chip
+#  funktioniert. Angesprochen wird deshalb ausschliesslich
+#  light.dreamview_t1, zum Ein- wie zum Ausschalten.
+#
+#  switch.dreamview_t1_dreamview wird hier NICHT geschaltet, weder ein noch
+#  aus. Die fruehere Fassung tat das und schaltete den Streifen dabei
+#  zuverlaessig auf statisches Rot. Belegt durch die Traces vom 8.9.2026:
+#  in drei von vier Laeufen war switch.turn_on der einzige gesendete
+#  Befehl - rot wurde es trotzdem.
+#
+#  Ebenso kein Wiederholversuch mit kurzer Wartezeit: govee2mqtt meldet den
+#  Licht-Zustand deutlich traeger als drei Sekunden. Die alte Schleife
+#  erreichte ihr Erfolgskriterium darum nie und feuerte jedes Mal drei
+#  Befehle ab, obwohl der erste bereits angekommen war.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+#  Helfer
+# -----------------------------------------------------------------------------
+input_boolean:
+  # Merker: hat der Fernseher das Hintergrundlicht eingeschaltet?
+  #
+  # Ohne diesen Merker raeumt die Abschaltautomation jedes Einschalten von
+  # Hand innerhalb von zwei Minuten wieder weg. Grund ist das Flattern der
+  # TV-Entitaeten: der Fernseher ist im Standby nicht ueber Netzwerk
+  # erreichbar, die TV-Integrationen springen im Poll-Takt zwischen
+  # "unavailable" und "off", und jeder dieser Wechsel startet das for: der
+  # Abschaltautomation von neuem. In der Nacht auf den 9.9.2026 loeste sie
+  # deshalb um 01:25, 03:40, 03:46 und 03:54 aus - jeweils genau zwei
+  # Minuten nach einem Flattern.
+  #
+  # Bewusst ohne initial:. Nach einem Neustart steht der Merker auf "off",
+  # die Abschaltautomation greift also erst, wenn der Fernseher das Licht
+  # wirklich selbst eingeschaltet hat. Das ist die sichere Richtung.
+  dreamview_folgt_tv:
+    name: DreamView folgt dem Fernseher
+    icon: mdi:television-ambient-light
+
+timer:
+  # Umschaltfenster fuer den Esstisch-Wandschalter. Laeuft ab dem Einschalten
+  # drei Sekunden; ein Schalten in dieser Zeit wechselt die Helligkeitsstufe,
+  # statt auszuschalten. Ein Timer statt eines Vergleichs mit last_changed der
+  # Leuchte, weil die Leuchte ihr "an" verzoegert melden kann und ein zweites
+  # Schalten sonst als Ausschalten gewertet wuerde.
+  esstisch_umschaltfenster:
+    name: Esstisch Umschaltfenster
+    duration: "00:00:03"
+    icon: mdi:timer-outline
+
+automation:
+
+  # --- DreamView an, wenn der Fernseher laeuft ------------------------------
+  - id: licht_dreamview_tv_an
+    alias: "Licht: DreamView mit dem Fernseher ein"
+    description: >-
+      Schaltet das DreamView-Hintergrundlicht ein, sobald der Fernseher
+      angeht und es draussen dunkel ist. Ausgeloest wird nur ueber Bravia,
+      die einzige Integration, die den Geraetezustand stabil meldet.
+    mode: single
+    triggers:
+      # for: der Zustand muss 30 Sekunden halten, damit ein einzelner
+      # Zappler nicht durchkommt.
+      #
+      # Bewusst kein from:. Der Fernseher kommt aus dem Aus je nach
+      # Situation aus "off", "standby" ODER "unavailable" hoch - eine
+      # from-Liste wuerde das echte Einschalten verpassen.
+      - trigger: state
+        entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+        to: ["on", "playing"]
+        for: "00:00:30"
+    conditions:
+      - condition: numeric_state
+        entity_id: sun.sun
+        attribute: elevation
+        below: 3
+      # Sperre gegen den Doppellauf. Sie stammt aus der Zeit, in der beide
+      # Integrationen ausloesten und die Automation deshalb am 8.9.2026 um
+      # 19:31:02 und erneut um 19:31:13 lief. Mit Bravia allein sollte das
+      # nicht mehr vorkommen, die Sperre bleibt aber als Netz gegen einen
+      # Bravia-Zappler stehen: die Bedingung auf light.dreamview_t1 faengt
+      # so etwas nicht ab, weil govee2mqtt den Zustand traeger meldet als
+      # ein zweiter Ausloeser kommt.
+      - condition: template
+        value_template: >-
+          {{ as_timestamp(now())
+             - as_timestamp(state_attr('automation.licht_dreamview_mit_dem_fernseher_ein',
+                                       'last_triggered'), 0) > 120 }}
+     # Der Fernseher muss nach den 30 Sekunden noch laufen.
+      - condition: state
+        entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+        state:
+          - "on"
+          - "playing"
+          - "paused"
+      - condition: state
+        entity_id: light.dreamview_t1
+        state: "off"
+    actions:
+      # Ohne Farb- oder Helligkeitsangabe: es wird nur geschaltet, nichts
+      # gesetzt. Das Geraet kommt in seinem letzten Modus hoch, und das ist
+      # der Filmmodus. Genau dieser Aufruf steckt hinter dem Chip im
+      # Dashboard, der von Hand seit immer richtig funktioniert.
+      - action: light.turn_on
+        target:
+          entity_id: light.dreamview_t1
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.dreamview_folgt_tv
+
+  # --- DreamView aus, wenn der Fernseher aus ist ---------------------------
+  - id: licht_dreamview_tv_aus
+    alias: "Licht: DreamView mit dem Fernseher aus"
+    description: >-
+      Schaltet das Hintergrundlicht wieder ab, sobald keine der beiden
+      Integrationen den Fernseher noch als eingeschaltet meldet. Die
+      Verzoegerung von zwei Minuten ueberbrueckt Quellenwechsel, bei denen
+      eine Integration kurzzeitig "off" meldet. Greift nur, wenn der
+      Fernseher das Licht selbst eingeschaltet hat.
+    mode: single
+    triggers:
+      # Bravia meldet das Ausschalten zuverlaessig - belegt am 9.9.2026 um
+      # 13:31:46, drei Sekunden nach den damals noch vorhandenen
+      # Android-TV-Entitaeten. Ein Rueckfall ueber eine zweite Integration
+      # ist deshalb nicht noetig.
+      #
+      # Nicht nur "off", weil die Integration bei einem Netzwerkausfall auch
+      # "unavailable" melden kann.
+      - trigger: state
+        entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+        to:
+          - "off"
+          - "unavailable"
+          - "standby"
+        for: "00:02:00"
+    conditions:
+      # Nichts abschalten, was nicht leuchtet. Ohne diese Bedingung feuerte
+      # die Automation rund um die Uhr etwa alle vier Minuten einen
+      # light.turn_off an die Govee-Cloud, ausgeloest allein vom Flattern
+      # der TV-Entitaeten im Standby.
+      - condition: state
+        entity_id: light.dreamview_t1
+        state: "on"
+      # Nur abschalten, was diese Automation selbst eingeschaltet hat. Sonst
+      # raeumt der naechste Flatterzyklus jedes Einschalten von Hand
+      # innerhalb von zwei Minuten wieder weg.
+      - condition: state
+        entity_id: input_boolean.dreamview_folgt_tv
+        state: "on"
+      # Erst abschalten, wenn Bravia den Fernseher nicht mehr als in Betrieb
+      # meldet. Ein unavailable-Geraet gilt dabei nicht als eingeschaltet.
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+            state:
+              - "on"
+              - "playing"
+              - "paused"
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.dreamview_t1
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.dreamview_folgt_tv
+
+  # --- Merker aufraeumen ----------------------------------------------------
+  - id: licht_dreamview_merker_zuruecksetzen
+    alias: "Licht: DreamView-Merker zuruecksetzen"
+    description: >-
+      Loescht den Merker, sobald das Hintergrundlicht aus ist - egal
+      wodurch. Ohne das bliebe er nach einem Abschalten von Hand auf "on"
+      stehen, und die Abschaltautomation wuerde das naechste Einschalten
+      von Hand doch wieder wegraeumen.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: light.dreamview_t1
+        to: "off"
+        for: "00:00:30"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.dreamview_folgt_tv
+        state: "on"
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.dreamview_folgt_tv
+
+  # ===========================================================================
+  #  Wandschalter
+  #
+  #  Die Kippschalter an der Wand schalten keine Last mehr. Beide Leuchten
+  #  haengen an Dauerstrom, jeder Schalter ist per Kabel an einen Aqara
+  #  Reed-Kontakt (lumi.sensor_magnet.aq2) angeschlossen. Jeder
+  #  Stellungswechsel erzeugt eine Flanke und kehrt den Lichtzustand um -
+  #  unabhaengig davon, ob zuvor per App, Automation oder Schalter
+  #  geschaltet wurde. Die Schalterstellung selbst hat deshalb keine
+  #  Bedeutung, oben kann an wie aus heissen.
+  #
+  #  Das setzt Kippschalter voraus. Ein Taster erzeugte pro Druck zwei
+  #  Flanken und schaltete zweimal um.
+  #
+  #  Das from: in jedem Trigger verhindert ein Ausloesen, wenn ein Kontakt
+  #  nach einem Neustart oder Zigbee-Aussetzer aus "unavailable" zurueckkehrt.
+  #
+  #  mode: single mit 500 ms Wartezeit entprellt den Kontakt: weitere
+  #  Flanken innerhalb dieser Zeit werden still verworfen.
+  #
+  #  Die id: stammt aus der ersten Fassung und bleibt unveraendert, damit die
+  #  Automations-Entitaeten ihre IDs behalten.
+  # ===========================================================================
+
+  # --- Wohnzimmerlicht, ein Wandschalter ------------------------------------
+  - id: wohnzimmerlicht_wandschalter
+    alias: "Licht: Wohnzimmer per Wandschalter"
+    description: >-
+      Kippschalter fuer das Wohnzimmerlicht. Jeder Stellungswechsel kehrt
+      den Zustand der Leuchte um.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.wohnzimmer_wandschalter_wohnzimmerlicht
+        from: "off"
+        to: "on"
+      - trigger: state
+        entity_id: binary_sensor.wohnzimmer_wandschalter_wohnzimmerlicht
+        from: "on"
+        to: "off"
+    actions:
+      - action: light.toggle
+        target:
+          entity_id: light.awox_tlsr82xx
+      - delay:
+          milliseconds: 500
+
+  # --- Esstisch, Wechselschaltung mit zwei Wandschaltern --------------------
+  - id: esstisch_wandschalter
+    alias: "Licht: Esstisch per Wandschalter"
+    description: >-
+      Wechselschaltung. Beide Schalter wirken gleichberechtigt auf dieselbe
+      Leuchte. Einschalten mit 50 %, wenn der Fernseher laeuft, sonst mit
+      100 %. Ein zweites Schalten innerhalb von drei Sekunden wechselt die
+      Stufe statt auszuschalten, jedes spaetere Schalten schaltet aus.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.wohnzimmer_wandschalter_esstisch_1
+        from: "off"
+        to: "on"
+      - trigger: state
+        entity_id: binary_sensor.wohnzimmer_wandschalter_esstisch_1
+        from: "on"
+        to: "off"
+      - trigger: state
+        entity_id: binary_sensor.wohnzimmer_wandschalter_esstisch_2
+        from: "off"
+        to: "on"
+      - trigger: state
+        entity_id: binary_sensor.wohnzimmer_wandschalter_esstisch_2
+        from: "on"
+        to: "off"
+    # Statt light.toggle eine eigene Fallunterscheidung, damit beim
+    # Einschalten eine Helligkeit mitgeht. Die Leuchte merkt sich sonst die
+    # letzte Einstellung und kam morgens mit den 50 % vom Fernsehabend hoch.
+    # Nur der Wandschalter setzt die Helligkeit; Dashboard und App schalten
+    # weiterhin mit der gespeicherten ein.
+    actions:
+      - choose:
+          # Aus -> ein. Laeuft der Fernseher (Bravia), 50 %, sonst 100 %.
+          - conditions:
+              - condition: state
+                entity_id: light.awox_eglo_zm_rgb_tw
+                state: "off"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.awox_eglo_zm_rgb_tw
+                data:
+                  brightness_pct: >-
+                    {{ 50 if is_state('media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005',
+                                      ['on', 'playing', 'paused']) else 100 }}
+              - action: timer.start
+                target:
+                  entity_id: timer.esstisch_umschaltfenster
+          # Zweites Schalten im Umschaltfenster -> andere Stufe. Die Grenze
+          # liegt bei 75 % (191 von 255), damit Rundungen der Leuchte nicht
+          # stoeren. Der Timer wird beendet, das naechste Schalten schaltet aus.
+          - conditions:
+              - condition: state
+                entity_id: timer.esstisch_umschaltfenster
+                state: "active"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.awox_eglo_zm_rgb_tw
+                data:
+                  brightness_pct: >-
+                    {{ 50 if state_attr('light.awox_eglo_zm_rgb_tw', 'brightness')
+                             | int(0) > 191 else 100 }}
+              - action: timer.cancel
+                target:
+                  entity_id: timer.esstisch_umschaltfenster
+        # Sonst ausschalten.
+        default:
+          - action: light.turn_off
+            target:
+              entity_id: light.awox_eglo_zm_rgb_tw
+          - action: timer.cancel
+            target:
+              entity_id: timer.esstisch_umschaltfenster
+      - delay:
+          milliseconds: 500
+  - id: licht_esstisch_folgt_tv
+    alias: "Licht: Esstisch folgt dem Fernseher"
+    description: >-
+      Dimmt den Esstisch auf 50 %, wenn er bei laufendem Fernseher heller
+      leuchtet. Greift beim Einschalten des Fernsehers und beim Einschalten
+      des Esstischs ueber App, Dashboard oder Alexa. Schaltungen durch
+      Automationen (z. B. Wandschalter mit Stufenwechsel) bleiben unberuehrt.
+      Wer danach bewusst heller dreht, wird nicht korrigiert.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+        to: ["on", "playing"]
+        id: tv
+    # for: 2 s, damit die Leuchte ihre Helligkeit gemeldet hat.
+      - trigger: state
+        entity_id: light.awox_eglo_zm_rgb_tw
+        from: "off"
+        to: "on"
+        for: "00:00:02"
+        id: esstisch
+    conditions:
+      - condition: state
+        entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+        state: ["on", "playing", "paused"]
+      - condition: state
+        entity_id: light.awox_eglo_zm_rgb_tw
+        state: "on"
+    # Ueber 55 % (140 von 255), damit Rundungen der Leuchte nicht stoeren.
+      - condition: numeric_state
+        entity_id: light.awox_eglo_zm_rgb_tw
+        attribute: brightness
+        above: 140
+    # Beim Einschalten des Esstischs nur, wenn ein Mensch geschaltet hat
+    # (App, Dashboard, Alexa). Automationen setzen eine parent_id.
+      - "{{ trigger.id == 'tv' or trigger.to_state.context.parent_id is none }}"
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.awox_eglo_zm_rgb_tw
+        data:
+          brightness_pct: 50
+          transition: 2
+  # --- Esstisch beim fruehen Aufstehen --------------------------------------
+  # Helligkeit 30 % (seit 17.11.2026 auf Wunsch von Alex; 15.10.-17.11.
+  # 40 %, davor 50 %, bis 09.10.2026 30 %).
+  - id: licht_esstisch_fruehaufstehen
+    alias: "Licht: Esstisch beim fruehen Aufstehen"
+    description: >-
+      Schaltet den Esstisch auf 30 % ein, wenn das Pixel 9 zwischen 04:30 und
+      05:30 vom Ladekabel genommen wird. Die Farbtemperatur setzt Adaptive
+      Lighting (frueh morgens warm).
+    mode: single
+    max_exceeded: silent
+    triggers:
+    # from: nur echte Ladearten, damit ein Wechsel aus "unavailable" oder
+    # "unknown" (App-Neustart, Funkloch) nicht ausloest.
+      - trigger: state
+        entity_id: sensor.pixel_9_pro_xl_charger_type
+        from:
+          - ac
+          - usb
+          - wireless
+        to: none
+    conditions:
+      - condition: time
+        after: "04:30:00"
+        before: "05:30:00"
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+      - condition: state
+        entity_id: light.awox_eglo_zm_rgb_tw
+        state: "off"
+      - condition: state
+        entity_id: input_boolean.gaeste_modus
+        state: "off"
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.awox_eglo_zm_rgb_tw
+        data:
+          brightness_pct: 30
+          transition: 3
+  # --- Esstisch: Morgen-Helligkeit nicht mitschleppen -----------------------
+  # Die Leuchte merkt sich ihre letzte Helligkeit. Beim ersten Einschalten von
+  # Hand nach dem Morgenlicht auf die normale Stufe: 50 % bei laufendem
+  # Fernseher, sonst 100 %. Nur wenn die Helligkeit noch die Morgenstufe ist
+  # (30 % = 70-85 von 255, seit 17.11.2026; vorher 40 % = 95-110).
+  - id: licht_esstisch_morgenhelligkeit_zuruecksetzen
+    alias: "Licht: Esstisch nach dem Morgenlicht normal hell"
+    description: >-
+      Stellt den Esstisch beim ersten Einschalten von Hand nach dem
+      Morgenlicht wieder auf 100 % (bei laufendem Fernseher 50 %), statt mit
+      den gemerkten 30 % vom Morgen hochzukommen.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: light.awox_eglo_zm_rgb_tw
+        from: "off"
+        to: "on"
+        for: "00:00:02"
+    conditions:
+    # Nur Schaltungen von Hand (App, Dashboard, Alexa). Die Morgen-
+    # automation selbst und der Wandschalter setzen eine parent_id.
+      - "{{ trigger.to_state.context.parent_id is none }}"
+    # Morgenlicht lief heute ...
+      - >-
+        {{ as_timestamp(state_attr('automation.licht_esstisch_beim_fruehen_aufstehen',
+                                   'last_triggered'), 0) | timestamp_custom('%Y-%m-%d')
+           == now().strftime('%Y-%m-%d') }}
+   # ... und seitdem wurde noch nicht korrigiert.
+      - >-
+        {{ as_timestamp(this.attributes.last_triggered, 0)
+           < as_timestamp(state_attr('automation.licht_esstisch_beim_fruehen_aufstehen',
+                                     'last_triggered'), 0) }}
+      - condition: numeric_state
+        entity_id: light.awox_eglo_zm_rgb_tw
+        attribute: brightness
+        above: 69
+        below: 86
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.awox_eglo_zm_rgb_tw
+        data:
+          brightness_pct: >-
+            {{ 50 if is_state('media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005',
+                              ['on', 'playing', 'paused']) else 100 }}
+          transition: 2
+script:
+# Rettungsknopf fuer das Fernsehlicht: holt den DreamView T1 in den Modus,
+# der dem Bildschirminhalt folgt - z. B. nachdem versehentlich eine feste
+# Farbe oder eine Szene eingeschaltet wurde (App, Alexa).
+# Weg ueber die Govee-Momentaufnahme "Fernsehen" (in der Govee-App
+# angelegt), NICHT ueber switch.dreamview_t1_dreamview: der schaltete den
+# Streifen nachweislich auf statisches Rot (siehe Kopf dieser Datei).
+# Der Merker sorgt dafuer, dass das Licht mit dem Fernseher wieder ausgeht.
+  dreamview_bildschirm:
+    alias: Fernsehlicht folgt Bild
+    icon: mdi:television-ambient-light
+    mode: single
+    sequence:
+      - if:
+          - condition: state
+            entity_id: light.dreamview_t1
+            state: "off"
+        then:
+          - action: light.turn_on
+            target:
+              entity_id: light.dreamview_t1
+          - delay: "00:00:02"
+      - action: select.select_option
+        target:
+          entity_id: select.dreamview_t1_snapshot
+        data:
+          option: Fernsehen
+      - if:
+          - condition: state
+            entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+            state:
+              - "on"
+              - "playing"
+              - "paused"
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.dreamview_folgt_tv

@@ -1,0 +1,332 @@
+{#-
+  Anzeige- und Ansage-Logik fuer das Dashboard "Zuhause" und die Echo-
+  Ansagen (seit 06.10.2026). Eine Stelle pro Regel:
+  - raum(), lueften(): Template-Sensoren in heizung.yaml und feuchte.yaml
+  - statusbericht(), morgenbericht(): Skripte in hinweise.yaml
+  - U-Bahn und Wetterwarnung kommen aus unterwegs.jinja (seit 07.10.2026)
+
+  Nach jeder Aenderung:
+    1. homeassistant.reload_custom_templates
+    2. template neu laden (Entwicklerwerkzeuge > YAML > Template-Entitaeten)
+
+  Feste Saetze immer als {{- '...' -}} schreiben: Text direkt vor einem
+  {%- -Tag verliert sonst sein abschliessendes Leerzeichen.
+-#}
+{%- from 'unterwegs.jinja' import ubahn, warnung -%}
+
+{#- Zahl mit einer Nachkommastelle und Komma, z. B. 21,5 -#}
+{%- macro zahl(x) -%}
+{{- ('%.1f' | format(x | float(0))) | replace('.', ',') -}}
+{%- endmacro -%}
+
+{#-
+  raum(r, feld)
+    r     wohnzimmer | schlafzimmer | kinderzimmer | badezimmer | vorzimmer
+    feld  zustand | text | farbe
+
+  zustand: offline, fenster, heizt, frostschutz, hand, boost, plan
+           (Rangfolge wie bisher in den Raumkacheln)
+  farbe:   Mushroom-Farbname. In der Sommerpause grau statt Frostschutz-Blau
+           (seit 20.10.2026) - die Pause ist kein aktiver Zustand des Raums.
+
+  text (seit 20.10.2026 kurz, die Kachel ist nur halb breit):
+    Normalfall (plan) und Sommerpause:  "23,6° · 56 %"
+    Abweichung:                         "23,6° · Fenster offen" (ohne Feuchte)
+
+  Badezimmer hat seit 20.10.2026 einen eigenen Feuchtefuehler (SNZB-02D).
+  Er fliesst bewusst NICHT in lueften() ein: das Bad ist Feuchtequelle,
+  nicht Wohnraum, und wuerde nach jedem Duschen die Ampel ausloesen.
+
+  Kinderzimmer hat seit 28.10.2026 einen Fenster-Merker (Fensterkontakt)
+  und seit 05.11.2026 einen eigenen Raumfuehler (SNZB-02D). Er liefert dem
+  Ventil die Raumtemperatur und fliesst in lueften() ein.
+-#}
+{%- macro raum(r, feld) -%}
+{%- set cfg = {
+  'wohnzimmer': ['climate.better_thermostat_wohnzimmer_heizung',
+                 'input_boolean.heizung_fenster_wohnzimmer',
+                 'sensor.sonoff_snzb_02d_wohnzimmer_luftfeuchtigkeit'],
+  'schlafzimmer': ['climate.schlafzimmer_heizung',
+                   'input_boolean.heizung_fenster_schlafzimmer',
+                   'sensor.sonoff_snzb_02d_schlafzimmer_luftfeuchtigkeit'],
+  'kinderzimmer': ['climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat',
+                   'input_boolean.heizung_fenster_kinderzimmer',
+                   'sensor.sonoff_snzb_02d_kinderzimmer_luftfeuchtigkeit'],
+  'badezimmer': ['climate.sonoff_trvzb_badezimmer_thermostat', '',
+                 'sensor.sonoff_snzb_02d_badezimmer_luftfeuchtigkeit'],
+  'vorzimmer': ['climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat', '', '']
+} -%}
+{%- set c = cfg[r][0] -%}
+{%- set fen = cfg[r][1] -%}
+{%- set feu = cfg[r][2] -%}
+{%- set hand = 'input_datetime.heizung_manuell_' ~ r -%}
+{%- set ist = state_attr(c, 'current_temperature') -%}
+{%- set soll = state_attr(c, 'temperature') | float(0) -%}
+{%- set z = 'offline' if (states(c) in ['unavailable', 'unknown'] or ist is none)
+       else 'fenster' if (fen != '' and is_state(fen, 'on'))
+       else 'heizt' if is_state_attr(c, 'hvac_action', 'heating')
+       else 'frostschutz' if soll <= 7.5
+       else 'hand' if as_timestamp(states(hand), 0) > as_timestamp(now())
+       else 'boost' if soll >= 25
+       else 'plan' -%}
+{%- if feld == 'zustand' -%}
+{{- z -}}
+{%- elif feld == 'farbe' -%}
+{{- 'grey' if (z == 'frostschutz' and is_state('input_boolean.heizung_saison_aus', 'on')) else {'offline': 'red', 'fenster': 'blue', 'heizt': 'orange', 'frostschutz': 'light-blue'}.get(z, 'grey') -}}
+{%- elif feld == 'text' -%}
+{%- if z == 'offline' -%}
+offline
+{%- else -%}
+{%- set f = states(feu) if feu != '' else '' -%}
+{%- set sommer = is_state('input_boolean.heizung_saison_aus', 'on') -%}
+{%- set detail = {
+  'fenster': 'Fenster offen',
+  'heizt': 'heizt → ' ~ zahl(soll) ~ '°',
+  'frostschutz': '' if sommer else 'Frostschutz',
+  'hand': 'Hand bis ' ~ states(hand)[11:16],
+  'boost': 'Boost',
+  'plan': ''
+}[z] -%}
+{%- set feuchte = '' if (feu == '' or detail != '') else (' · ' ~ ((f | float | round(0) | int ~ ' %') if is_number(f) else '– %')) -%}
+{{- zahl(ist) ~ '°' ~ feuchte ~ ((' · ' ~ detail) if detail != '' else '') -}}
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
+{#-
+  lueften(feld)
+    feld  zustand | titel | text | icon | farbe
+
+  Ampel nach Dringlichkeit (seit 20.10.2026), Rangfolge von oben:
+    gelueftet  blau    Fenster WZ, SZ oder KZ offen (Kontakte, WZ seit 28.10.2026)
+    lueften    rot     rel. >= feuchte_grenze und aussen absolut um
+                       feuchte_mindestgewinn trockener (= binary_sensor
+                       lueften_empfohlen, Schimmelvorbeugung, Echo-Ansage)
+    feucht     orange  rel. >= feuchte_grenze, aber Lueften bringt nichts
+    empfohlen  gelb    rel. >= feuchte_empfehlung_ab und innen absolut um
+                       feuchte_abstand feuchter als aussen
+    trocken    hellblau alle Raeume unter 40 %
+    passt      gruen   sonst
+  Grenzen werden ungerundet geprueft, gerundet wird nur fuer die Anzeige.
+  Raeume: WZ, SZ und seit 05.11.2026 KZ.
+-#}
+{%- macro lueften(feld) -%}
+{%- set g = states('input_number.feuchte_grenze') | float(65) -%}
+{%- set u = states('input_number.feuchte_empfehlung_ab') | float(50) -%}
+{%- set ab = states('input_number.feuchte_abstand') | float(3) -%}
+{%- set gw = states('input_number.feuchte_mindestgewinn') | float(1) -%}
+{%- set au = states('sensor.absolute_luftfeuchte_aussen') -%}
+{%- set raeume = [
+  ['WZ', 'Wohnzimmer', 'sensor.sonoff_snzb_02d_wohnzimmer_luftfeuchtigkeit', 'sensor.absolute_luftfeuchte_wohnzimmer'],
+  ['SZ', 'Schlafzimmer', 'sensor.sonoff_snzb_02d_schlafzimmer_luftfeuchtigkeit', 'sensor.absolute_luftfeuchte_schlafzimmer'],
+  ['KZ', 'Kinderzimmer', 'sensor.sonoff_snzb_02d_kinderzimmer_luftfeuchtigkeit', 'sensor.absolute_luftfeuchte_kinderzimmer']] -%}
+{%- set fenster = [['Wohnzimmer', 'binary_sensor.wohnzimmer_fenster'],
+                   ['Schlafzimmer', 'binary_sensor.schlafzimmer_fenster'],
+                   ['Kinderzimmer', 'binary_sensor.kinderzimmer_fenster']] -%}
+{%- set ns = namespace(stufe=0, rot=[], diff=none, kurz=[], rel=[], offen=[]) -%}
+{%- for k, name, rel, abs_ in raeume -%}
+{%- set r = states(rel) -%}
+{%- set a = states(abs_) -%}
+{%- set ns.kurz = ns.kurz + [k ~ ' ' ~ (((r | float | round(0) | int) ~ ' %') if is_number(r) else 'offline')] -%}
+{%- if is_number(r) -%}
+{%- set ns.rel = ns.rel + [r | float] -%}
+{%- set d = (a | float - au | float) if (is_number(a) and is_number(au)) else none -%}
+{%- if d is not none and (ns.diff is none or d > ns.diff) -%}{%- set ns.diff = d -%}{%- endif -%}
+{%- if r | float >= g and d is not none and d >= gw -%}
+{%- set ns.rot = ns.rot + [name] -%}{%- set ns.stufe = [ns.stufe, 3] | max -%}
+{%- elif r | float >= g -%}
+{%- set ns.stufe = [ns.stufe, 2] | max -%}
+{%- elif r | float >= u and d is not none and d >= ab -%}
+{%- set ns.stufe = [ns.stufe, 1] | max -%}
+{%- endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- for name, e in fenster if is_state(e, 'on') -%}{%- set ns.offen = ns.offen + [name] -%}{%- endfor -%}
+{%- set z = 'gelueftet' if ns.offen
+       else 'lueften' if ns.stufe == 3
+       else 'feucht' if ns.stufe == 2
+       else 'empfohlen' if ns.stufe == 1
+       else 'trocken' if (ns.rel and ns.rel | max < 40)
+       else 'passt' -%}
+{%- set basis = ns.kurz | join(' · ') -%}
+{%- if feld == 'zustand' -%}
+{{- z -}}
+{%- elif feld == 'titel' -%}
+{{- {'gelueftet': 'Wird gelüftet', 'lueften': 'Jetzt lüften', 'feucht': 'Feucht, Lüften bringt nichts',
+     'empfohlen': 'Lüften lohnt sich', 'trocken': 'Luft eher trocken'}.get(z, 'Luft passt') -}}
+{%- elif feld == 'icon' -%}
+{{- {'gelueftet': 'mdi:window-open', 'lueften': 'mdi:window-open-variant', 'feucht': 'mdi:water-alert-outline',
+     'empfohlen': 'mdi:weather-windy', 'trocken': 'mdi:water-off-outline'}.get(z, 'mdi:check-circle-outline') -}}
+{%- elif feld == 'farbe' -%}
+{{- {'gelueftet': 'blue', 'lueften': 'red', 'feucht': 'orange', 'empfohlen': 'amber', 'trocken': 'light-blue'}.get(z, 'green') -}}
+{%- elif feld == 'text' -%}
+{%- if z == 'gelueftet' -%}
+{{- basis ~ ' · offen: ' ~ ns.offen | join(', ') -}}
+{%- elif z == 'lueften' -%}
+{{- ns.rot | join(' & ') ~ ' · Schimmelgefahr · außen ' ~ zahl(ns.diff) ~ ' g/m³ trockener' -}}
+{%- elif z == 'feucht' -%}
+{{- basis ~ ' · ' ~ ('Außenwert fehlt' if ns.diff is none else 'Außenluft ist gerade feuchter' if ns.diff <= 0 else 'Außenluft kaum trockener') -}}
+{%- elif z == 'empfohlen' -%}
+{{- basis ~ ' · außen ' ~ zahl(ns.diff) ~ ' g/m³ trockener' -}}
+{%- elif z == 'trocken' -%}
+{{- basis ~ ' · nur kurz stoßlüften' -}}
+{%- else -%}
+{{- basis ~ ' · Lüften nicht nötig' -}}
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- ======================================================================
+    Ansagen fuer den Echo (Saetze, keine Symbole). Jeder Baustein liefert
+    einen oder mehrere Saetze mit Punkt und Leerzeichen oder einen leeren
+    Text.
+    ====================================================================== -#}
+
+{%- macro _liste(l) -%}
+{{- (l[:-1] | join(', ') ~ ' und ' ~ l[-1]) if l | count > 1 else (l | join('')) -}}
+{%- endmacro -%}
+
+{#- Heizung: nur Abweichungen vom Plan. mit_plan=true sagt auch "laeuft nach Plan". -#}
+{%- macro _heizung(mit_plan) -%}
+{%- set namen = {'wohnzimmer': 'Wohnzimmer', 'schlafzimmer': 'Schlafzimmer',
+                 'kinderzimmer': 'Kinderzimmer', 'badezimmer': 'Bad', 'vorzimmer': 'Vorzimmer'} -%}
+{%- if is_state('input_boolean.heizung_saison_aus', 'on') -%}
+{{- 'Die Heizung ist in der Sommerpause. ' if mit_plan else '' -}}
+{%- elif is_state('input_boolean.heizung_urlaub', 'on') -%}
+{{- 'Die Heizung steht auf Frostschutz. ' -}}
+{%- else -%}
+{%- set ns = namespace(fen=[], hand=[], boost=[], off=[], heizt=[]) -%}
+{%- for r, name in namen.items() -%}
+{%- set z = states('sensor.heizung_status_' ~ r) -%}
+{%- if z == 'fenster' -%}{%- set ns.fen = ns.fen + [name] -%}
+{%- elif z == 'hand' -%}{%- set ns.hand = ns.hand + [name ~ ' bis ' ~ states('input_datetime.heizung_manuell_' ~ r)[11:16] ~ ' Uhr'] -%}
+{%- elif z == 'boost' -%}{%- set ns.boost = ns.boost + [name] -%}
+{%- elif z == 'offline' -%}{%- set ns.off = ns.off + [name] -%}
+{%- elif z == 'heizt' -%}{%- set ns.heizt = ns.heizt + [name] -%}
+{%- endif -%}
+{%- endfor -%}
+{%- if ns.fen -%}{{- 'Fenster offen erkannt: ' ~ _liste(ns.fen) ~ '. ' -}}{%- endif -%}
+{%- if ns.hand -%}{{- 'Handbetrieb: ' ~ _liste(ns.hand) ~ '. ' -}}{%- endif -%}
+{%- if ns.boost -%}{{- 'Boost läuft: ' ~ _liste(ns.boost) ~ '. ' -}}{%- endif -%}
+{%- if ns.off -%}{{- 'Thermostat nicht erreichbar: ' ~ _liste(ns.off) ~ '. ' -}}{%- endif -%}
+{%- if mit_plan and not (ns.fen or ns.hand or ns.boost or ns.off) -%}
+{{- 'Die Heizung läuft nach Plan' ~ ((', gerade heizt ' ~ _liste(ns.heizt)) if ns.heizt else '') ~ '. ' -}}
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Wetterwarnung (GeoSphere), Lueften, Regen, kalte Nacht in der Sommerpause -#}
+{%- macro _hinweise() -%}
+{{- warnung() -}}
+{%- if is_state('sensor.lueften_status', 'lueften') -%}
+{{- 'Lüften lohnt sich: ' ~ _liste(state_attr('binary_sensor.lueften_empfohlen', 'raeume') or []) ~ '. ' -}}
+{%- endif -%}
+{%- if is_state('binary_sensor.regen_in_kuerze', 'on') -%}
+{{- 'Es regnet gerade. ' if state_attr('binary_sensor.regen_in_kuerze', 'jetzt') else 'Regen ab ' ~ state_attr('binary_sensor.regen_in_kuerze', 'ab') ~ ' Uhr. ' -}}
+{%- endif -%}
+{%- set t = states('sensor.tiefstwert_bis_morgen_frueh') -%}
+{%- if is_state('input_boolean.heizung_saison_aus', 'on') and is_number(t) and t | float < 5 -%}
+{{- 'Heute Nacht nur ' ~ (t | float | round(0) | int) ~ ' Grad, die Heizung ist noch in der Sommerpause. ' -}}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Offene Systemmeldungen und Roborock -#}
+{%- macro _system() -%}
+{%- set m = {'firmware': 'Firmware-Update', 'backup': 'Backup', 'offline': 'Gerät offline',
+             'roborock_wartung': 'Roborock-Wartung', 'batterien': 'Batterie schwach',
+             'adguard': 'AdGuard', 'internet': 'Internet', 'heizsaison': 'Heizsaison',
+             'klima_filter': 'Klimafilter', 'lueften': 'Lüften'} -%}
+{%- set ns = namespace(l=[]) -%}
+{%- for t in states('input_text.systemmeldungen_offen').split(',') if t not in ['', 'unknown', 'unavailable', 'lueften'] -%}
+{%- set ns.l = ns.l + [m.get(t, t)] -%}
+{%- endfor -%}
+{%- if ns.l -%}{{- 'Offene Meldungen: ' ~ _liste(ns.l) ~ '. ' -}}{%- endif -%}
+{%- if states('sensor.roborock_s8_staubsauger_fehler') not in ['none', 'unknown', 'unavailable'] -%}
+{{- 'Der Roborock meldet einen Fehler. ' -}}
+{%- elif is_state('binary_sensor.roborock_s8_wasserknappheit', 'on') -%}
+{{- 'Beim Roborock ist der Wassertank leer. ' -}}
+{%- endif -%}
+{%- endmacro -%}
+
+{#-
+  Strom: Monatsstand aus strom.yaml (Daten der Stadt Netze, ein Tag
+  Verzug). Am Monatsersten, solange noch kein Tag im neuen Monat da ist,
+  der Vormonat. Wechselbonus nur, wenn weniger als 100 kWh uebrig sind.
+-#}
+{%- macro _strom() -%}
+{%- set k = states('sensor.strom_verbrauch_monat') -%}
+{%- set e = states('sensor.strom_kosten_monat') -%}
+{%- if is_number(k) and is_number(e) -%}
+{%- if k | float > 0 -%}
+{{- 'Strom diesen Monat: ' ~ (k | float | round(0) | int) ~ ' Kilowattstunden, rund ' ~ (e | float | round(0) | int) ~ ' Euro. ' -}}
+{%- else -%}
+{%- set vk = state_attr('sensor.strom_verbrauch_monat', 'vormonat_kwh') -%}
+{%- set ve = state_attr('sensor.strom_kosten_monat', 'vormonat_eur') -%}
+{%- if vk is not none and ve is not none -%}
+{{- 'Strom im Vormonat: ' ~ (vk | float | round(0) | int) ~ ' Kilowattstunden, rund ' ~ (ve | float | round(0) | int) ~ ' Euro. ' -}}
+{%- endif -%}
+{%- endif -%}
+{%- set r = states('sensor.strom_wechselbonus_rest') -%}
+{%- if is_number(r) and 0 < r | float < 100 -%}
+{{- 'Der Wechselbonus reicht noch für etwa ' ~ (r | float | round(0) | int) ~ ' Kilowattstunden. ' -}}
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
+{#-
+  Pakete (seit 24.11.2026, Paket Tracker AT): was heute kommt und was zur
+  Abholung bereitliegt. Namen kurz: erster Teil vor Komma/Bindestrich/
+  Doppelpunkt, ohne "by Amazon", Stueckzahlen und Fuellwoerter, hoechstens
+  zwei Woerter. Ohne Namen der Zusteller ("ein DPD-Paket").
+-#}
+{%- macro _paketname(p) -%}
+{%- set t = (p.name or '') | regex_replace('\\s*\\(\\+\\d+\\)$', '') | regex_replace('…$', '') | regex_replace('^by Amazon\\s+', '', ignorecase=true) -%}
+{%- set t = t | regex_replace('\\s[-–|]\\s.*$', '') | regex_replace('[,:(].*$', '') -%}
+{%- set ns = namespace(w=[]) -%}
+{%- for x in t.split() if not (x | lower | regex_match('^(\\d+[x×]?|\\d+er|stück|stk|pack|set|und|für|mit|zum|von)$')) and ns.w | count < 2 -%}{%- set ns.w = ns.w + [x] -%}{%- endfor -%}
+{%- set cn = {'dpd': 'DPD', 'post_at': 'Post', 'gls': 'GLS', 'dhl': 'DHL', 'ups': 'UPS', 'hermes': 'Hermes', 'amazon': 'Amazon'} -%}
+{{- ns.w | join(' ') if ns.w else ('ein ' ~ cn.get(p.carrier, '') ~ '-Paket') | replace('ein -Paket', 'ein Paket') -}}
+{%- endmacro -%}
+
+{%- macro _pakete() -%}
+{%- set heute = state_attr('sensor.pakete_heute', 'parcels') or [] -%}
+{%- set ab = state_attr('sensor.pakete_abholbereit', 'parcels') or [] -%}
+{%- if heute -%}
+{%- set ns = namespace(l=[]) -%}{%- for p in heute -%}{%- set ns.l = ns.l + [_paketname(p)] -%}{%- endfor -%}
+{{- ('Heute kommt ein Paket: ' if heute | count == 1 else 'Heute kommen ' ~ heute | count ~ ' Pakete: ') ~ _liste(ns.l) ~ '. ' -}}
+{%- endif -%}
+{%- for p in ab -%}
+{%- set a = states['sensor.paket_' ~ (p.number | lower)].attributes if states['sensor.paket_' ~ (p.number | lower)] is not none else {} -%}
+{%- set bis = a.get('pickup_until') -%}
+{%- set tage = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'] -%}
+{{- _paketname(p) ~ ' liegt zur Abholung bereit' ~ ((' bei ' ~ a.pickup_point) if a.get('pickup_point') else '') ~ ((', bis ' ~ tage[as_datetime(bis ~ 'T12:00:00').weekday()]) if bis else '') ~ '. ' -}}
+{%- endfor -%}
+{%- endmacro -%}
+
+{#- "Alexa, Statusbericht": alles, was gerade auffaellt (U6 nur bei
+    Stoerung), am Ende der Strom -#}
+{%- macro statusbericht() -%}
+{%- set extra = _hinweise() ~ ubahn('H', 'kurz') ~ _pakete() ~ _system() -%}
+{%- set teile = _heizung(true) ~ extra -%}
+{{- (teile ~ ('Sonst ist alles in Ordnung. ' if extra | trim == '' else '') ~ _strom()) | trim -}}
+{%- endmacro -%}
+
+{#-
+  Morgenbericht. Parameter aus der Tagesvorhersage (weather.get_forecasts
+  daily, erster Eintrag): hoch, tief (Grad oder none), lage (condition).
+  Mit U6: naechste erreichbare Abfahrt Richtung Stadt und Losgehzeit.
+-#}
+{%- macro morgenbericht(hoch, tief, lage) -%}
+{%- set w = {'clear-night': 'klar', 'sunny': 'sonnig', 'partlycloudy': 'leicht bewölkt',
+             'cloudy': 'bewölkt', 'rainy': 'regnerisch', 'pouring': 'Starkregen',
+             'fog': 'neblig', 'snowy': 'Schnee', 'windy': 'windig', 'lightning': 'Gewitter',
+             'lightning-rainy': 'Gewitter', 'snowy-rainy': 'Schneeregen', 'hail': 'Hagel'} -%}
+{%- set jetzt = state_attr('weather.forecast_home', 'temperature') -%}
+{%- set wetter = '' -%}
+{%- if jetzt is not none -%}
+{%- set wetter = 'Draußen hat es ' ~ (jetzt | float | round(0) | int) ~ ' Grad'
+     ~ ((', heute bis ' ~ (hoch | float | round(0) | int) ~ ' Grad') if hoch is not none else '')
+     ~ ((', ' ~ w[lage]) if lage in w else '') ~ '. ' -%}
+{%- endif -%}
+{{- ('Guten Morgen. ' ~ wetter ~ _hinweise() ~ ubahn('H') ~ _pakete() ~ _heizung(false) ~ _system()) | trim -}}
+{%- endmacro -%}

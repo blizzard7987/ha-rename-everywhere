@@ -104,6 +104,8 @@ const en = {
   left_text: "Places you unticked, and places that build the ID while they run.",
   undo_text: "Not right after all? Undo puts every place and the old ID back.",
   another: "Rename another",
+  coffee_text: "Did it save you an evening?",
+  coffee_link: "Buy me a coffee",
   error_heading: "That did not work",
 };
 
@@ -215,6 +217,8 @@ const de: Texts = {
   left_text: "Stellen, die du abgewählt hast, und Stellen, die die ID erst beim Ausführen bilden.",
   undo_text: "Doch nicht richtig? Rückgängig stellt jede Stelle und die alte ID wieder her.",
   another: "Weitere umbenennen",
+  coffee_text: "Hat es dir einen Abend erspart?",
+  coffee_link: "Einen Kaffee spendieren",
   error_heading: "Das hat nicht geklappt",
 };
 

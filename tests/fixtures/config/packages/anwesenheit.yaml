@@ -1,0 +1,309 @@
+# =============================================================================
+#  Anwesenheit  -  Abschalten beim Verlassen, Licht bei Ankunft
+#  Ablage:  packages/anwesenheit.yaml
+#
+#  Bewusst NICHT enthalten:
+#    - Die Klimaanlage. Sie wird ausschliesslich von Hand gesteuert und kommt
+#      in keiner Automation vor.
+#    - Die Heizung. Die regelt script.heizung_anwenden in heizung.yaml, mit
+#      eigener Rangfolge. Hier nichts doppelt schalten.
+# =============================================================================
+
+input_boolean:
+  # Unterdrueckt die Abwesenheitslogik, wenn Besuch da ist, der nicht in Home
+  # Assistant erfasst ist. Startet auf "off", also im Normalbetrieb.
+  gaeste_modus:
+    name: Gästemodus
+    icon: mdi:account-group-outline
+
+# -----------------------------------------------------------------------------
+#  Automationen
+# -----------------------------------------------------------------------------
+automation:
+
+  # --- Verlassen ------------------------------------------------------------
+  - id: anwesenheit_verlassen
+    alias: "Anwesenheit: Alle ausser Haus"
+    description: >-
+      Schaltet nach 5 Minuten ohne Anwesende Licht, Steckdosen und Medien ab.
+      Heizung und Klimaanlage bleiben ausgenommen. Die Verzoegerung verhindert
+      das Abschalten beim kurzen Muellrausbringen.
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: zone.home
+        below: 1
+        for: "00:05:00"
+    conditions:
+    # Ohne Personen waere zone.home dauerhaft 0 und die Automation wuerde
+    # nach jedem Neustart feuern.
+      - condition: template
+        value_template: "{{ states.person | list | count > 0 }}"
+      - condition: state
+        entity_id: input_boolean.gaeste_modus
+        state: "off"
+    actions:
+    # Lichtgruppe light.alle_lichter (UI-Helfer, seit 06.10.2026) mit allen
+    # fuenf Lichtern. Neue Lampen nur dort ergaenzen.
+    # Steh- und Leselampe haengen zwar an Steckdosen, sind aber ueber die
+    # Geraetetyp-Anpassung als Licht eingebunden. Die dahinterliegenden
+    # switch-Entitaeten sind versteckt und werden hier nicht angesprochen.
+      - action: light.turn_off
+        target:
+          entity_id: light.alle_lichter
+    # Der Fernseher wird ausschliesslich ueber die Bravia-Integration
+    # abgeschaltet. Google Cast (media_player.tv_wohnzimmer) beendet nur
+    # die Cast-Sitzung und schaltet das Geraet nicht aus.
+    #
+    # Eine dritte Integration, Android TV Remote, gab es bis zum
+    # 10.9.2026. Sie ist entfernt, weil sie im Standby des Fernsehers
+    # dauernd zwischen "unavailable" und "off" sprang und damit die
+    # DreamView-Automationen in licht.yaml fehlausloeste.
+    # Die Zustandsbedingung vermeidet den Aufruf, wenn der Fernseher aus
+    # oder nicht erreichbar ist. Ohne sie schickt die Bravia-Integration
+    # den Befehl trotzdem und quittiert ihn mit "the TV is turned off" -
+    # fuenfmal allein zwischen dem 14. und 16.9.2026.
+    # continue_on_error bleibt zusaetzlich stehen: zwischen Pruefung und
+    # Aufruf kann der Fernseher ausgehen, und das darf den Rest nicht
+    # abbrechen.
+      - if:
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+                state:
+                  - "off"
+                  - unavailable
+                  - unknown
+        then:
+          - action: media_player.turn_off
+            continue_on_error: true
+            target:
+              entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+
+    # Die Sonos kennt kein turn_off - eine Soundbar hat keinen Aus-Zustand,
+    # nur Wiedergabe und Pause. Der fruehere Sammelaufruf brach deshalb
+    # jedes Mal mit "does not support action" ab; continue_on_error faengt
+    # das nicht ab, weil Home Assistant eine nicht unterstuetzte Aktion als
+    # Fehlkonfiguration behandelt und nicht als Laufzeitfehler.
+    # Die Zustandsbedingung vermeidet den Aufruf, wenn ohnehin nichts laeuft.
+      - if:
+          - condition: state
+            entity_id: media_player.sonos_sonos
+            state: playing
+        then:
+          - action: media_player.media_pause
+            continue_on_error: true
+            target:
+              entity_id: media_player.sonos_sonos
+
+# --- Ankunft bei Dunkelheit ----------------------------------------------
+  - id: anwesenheit_ankunft_dunkel
+    alias: "Anwesenheit: Ankunft bei Dunkelheit"
+    description: >-
+      Schaltet bei Ankunft in eine leere Wohnung das Wohnzimmerlicht auf 60
+      Prozent, wenn es draussen dunkel ist. Ein Vorzimmerlicht gibt es nicht.
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: zone.home
+        above: 0
+    conditions:
+    # Elevation statt fixer Uhrzeit, damit es ganzjaehrig passt.
+      - condition: numeric_state
+        entity_id: sun.sun
+        attribute: elevation
+        below: 3
+    # Nur wenn das Licht wirklich aus ist. Sonst wuerde eine Ankunft eine
+    # von Hand gewaehlte Helligkeit ueberschreiben.
+      - condition: state
+        entity_id: light.awox_tlsr82xx
+        state: "off"
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.awox_tlsr82xx
+        data:
+          brightness_pct: 60
+
+# --- Einbruchalarm Eingangstuer -------------------------------------------
+# Tuer geht auf, waehrend niemand daheim ist.
+#
+# Scharf erst, wenn die Wohnung seit 10 Minuten leer ist. Grund: Sams
+# GPS springt gelegentlich kurz auf "weg" (z. B. 06.10.2026 13:54-14:14
+# viermal), waehrend sie daheim ist. Ohne diese Sperre gaebe es Fehlalarm,
+# wenn sie genau dann die Tuer oeffnet.
+#
+# 30 Sekunden Kulanz fuer die eigene Ankunft: die Handys melden "daheim"
+# per GPS oder verbinden sich mit dem WLAN - beides kann ein paar Sekunden
+# nach dem Aufsperren kommen. Die WLAN-Sensoren der Companion-App heissen
+# sensor.pixel_*_wi_fi_connection (mit Unterstrich in "wi_fi") und muessen
+# in der App aktiviert sein. Pixel 10 seit 30.10.2026; solange ein Sensor
+# fehlt, zaehlt fuer dieses Handy nur die GPS-Ankunft.
+#
+# Die Alarmkette selbst steckt in script.einbruchalarm_ausloesen (testbar).
+  - id: anwesenheit_einbruchalarm_eingangstuer
+    alias: "Anwesenheit: Einbruchalarm Eingangstür"
+    description: >-
+      Loest den Einbruchalarm aus, wenn die Eingangstuer in einer seit
+      mindestens 10 Minuten leeren Wohnung aufgeht und sich binnen 30
+      Sekunden niemand ueber GPS oder WLAN als daheim meldet.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.eingangstuer
+        from: "off"
+        to: "on"
+    conditions:
+      - condition: numeric_state
+        entity_id: zone.home
+        below: 1
+      - "{{ (now() - states.zone.home.last_changed).total_seconds() > 600 }}"
+      - condition: state
+        entity_id: input_boolean.gaeste_modus
+        state: "off"
+    # Ohne Personen waere zone.home immer 0 (siehe anwesenheit_verlassen).
+      - "{{ states.person | list | count > 0 }}"
+    actions:
+      - wait_for_trigger:
+          - trigger: numeric_state
+            entity_id: zone.home
+            above: 0
+          - trigger: state
+            entity_id:
+              - sensor.pixel_10_pro_xl_wi_fi_connection
+              - sensor.pixel_9_pro_xl_wi_fi_connection
+            not_to:
+              - "<not connected>"
+              - unknown
+              - unavailable
+        timeout: "00:00:30"
+        continue_on_timeout: true
+      - if:
+          - "{{ wait.trigger is none }}"
+          - condition: numeric_state
+            entity_id: zone.home
+            below: 1
+        then:
+          - action: script.einbruchalarm_ausloesen
+            data:
+              test: false
+
+# --- Begruessung ----------------------------------------------------------
+# Jemand kommt heim (Handy meldet "daheim") und die Eingangstuer geht auf
+# und wieder zu - die Reihenfolge ist egal, weil das Handy oft erst nach dem
+# Aufsperren meldet. Beides muss innerhalb von 5 Minuten passieren.
+# Eigenes Zeitfenster je Person: Sam 07-21 Uhr, Alex 08-19 Uhr.
+# Je Ankunft nur einmal. Kommen beide gemeinsam, ein gemeinsamer Gruss.
+  - id: anwesenheit_begruessung_sam
+    alias: "Anwesenheit: Begrüßung"
+    description: >-
+      Alexa begruesst Sam (07-21 Uhr) und Alex (08-19 Uhr), wenn sie
+      heimkommen und die Eingangstuer auf- und wieder zugeht.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.eingangstuer
+        from: "on"
+        to: "off"
+      - trigger: state
+        entity_id:
+          - person.sam_beispiel
+          - person.alex_mustermann
+        to: home
+    variables:
+      wer: >-
+        {% set leute = [
+             ('person.sam_beispiel', 'Sam', 7, 21),
+             ('person.alex_mustermann', 'Alex', 8, 19)] %}
+        {% set tuer = states.binary_sensor.eingangstuer %}
+        {% set zuletzt = as_timestamp(this.attributes.last_triggered, 0) %}
+        {% set ns = namespace(l=[]) %}
+        {% for p, name, von, bis in leute %}
+          {% set s = states[p] %}
+          {% if s is not none and s.state == 'home'
+                and von <= now().hour < bis
+                and (now() - s.last_changed).total_seconds() < 300
+                and as_timestamp(s.last_changed) > zuletzt %}
+            {% set ns.l = ns.l + [name] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l if (tuer is not none and tuer.state == 'off'
+                    and (now() - tuer.last_changed).total_seconds() < 300) else [] }}
+    conditions:
+      - "{{ wer | count > 0 }}"
+      - condition: state
+        entity_id: input_boolean.gaeste_modus
+        state: "off"
+    actions:
+      - delay: "00:00:03"
+      - action: notify.send_message
+        continue_on_error: true
+        target:
+          entity_id: notify.alexs_echo_dot_sprechen
+        data:
+          message: >-
+            {{ 'Hallo ihr zwei' if wer | count > 1 else 'Hallo ' ~ wer[0] }},
+            willkommen zu Hause!
+script:
+# Alarmkette Einbruch. Eigenes Skript, damit sie sich gefahrlos testen
+# laesst (test: true setzt "TEST" vor alle Texte). Aufgerufen von der
+# Automation anwesenheit_einbruchalarm_eingangstuer.
+  einbruchalarm_ausloesen:
+    alias: Einbruchalarm auslösen
+    icon: mdi:shield-alert-outline
+    mode: single
+    fields:
+      test:
+        description: true = Probealarm, Texte mit "TEST" gekennzeichnet
+        default: false
+        example: true
+    sequence:
+      - variables:
+          vor: "{{ 'TEST – ' if test | default(false) | bool else '' }}"
+          text: >-
+            {{ vor }}Die Eingangstür wurde um {{ now().strftime('%H:%M') }} geöffnet,
+            niemand ist zuhause.
+      - parallel:
+          - action: notify.mobile_app_pixel_10_pro_xl
+            continue_on_error: true
+            data:
+              title: "{{ vor }}Einbruchalarm"
+              message: "{{ text }}"
+              data:
+                tag: einbruchalarm
+                channel: Einbruchalarm
+                importance: high
+                priority: high
+                ttl: 0
+                notification_icon: mdi:door-open
+                actions:
+                  - action: URI
+                    title: Anzeigen
+                    uri: /zuhause-neu/zuhause
+          - action: notify.mobile_app_pixel_9_pro_xl
+            continue_on_error: true
+            data:
+              title: "{{ vor }}Einbruchalarm"
+              message: "{{ text }}"
+              data:
+                tag: einbruchalarm
+                channel: Einbruchalarm
+                importance: high
+                priority: high
+                ttl: 0
+                notification_icon: mdi:door-open
+          - action: light.turn_on
+            continue_on_error: true
+            target:
+              entity_id: light.alle_lichter
+          - action: notify.send_message
+            continue_on_error: true
+            target:
+              entity_id: notify.alexs_echo_dot_durchsagen
+            data:
+              message: >-
+                {{ 'Das ist ein Test. ' if test | default(false) | bool else '' }}Achtung.
+                Die Eingangstür wurde geöffnet. Die Bewohner sind informiert.

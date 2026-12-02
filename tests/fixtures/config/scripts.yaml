@@ -1,0 +1,90 @@
+wohnzimmer_kindersicherung_umschalten:
+  alias: 'Wohnzimmer: Kindersicherung beider Ventile umschalten'
+  description: Schaltet die Kindersicherung beider Wohnzimmer-TRVs gemeinsam. Richtung
+    folgt Ventil 1, damit die beiden nie gegenläufig laufen. Aufgerufen vom Dashboard
+    Zuhause.
+  icon: mdi:lock-outline
+  mode: single
+  sequence:
+  - else:
+    - action: switch.turn_on
+      target:
+        entity_id:
+        - switch.sonoff_trvzb_wohnzimmer_1_kindersicherung
+        - switch.sonoff_trvzb_wohnzimmer_2_kindersicherung
+    if:
+    - condition: state
+      entity_id: switch.sonoff_trvzb_wohnzimmer_1_kindersicherung
+      state: 'on'
+    then:
+    - action: switch.turn_off
+      target:
+        entity_id:
+        - switch.sonoff_trvzb_wohnzimmer_1_kindersicherung
+        - switch.sonoff_trvzb_wohnzimmer_2_kindersicherung
+wohnzimmer_fenster_automatik_umschalten:
+  alias: 'Wohnzimmer: Fenster-Automatik beider Ventile umschalten'
+  description: Schaltet die Fenster-offen-Erkennung beider Wohnzimmer-TRVs gemeinsam.
+    Richtung folgt Ventil 1, damit die beiden nie gegenläufig laufen. Aufgerufen vom
+    Dashboard Zuhause.
+  icon: mdi:window-open-variant
+  mode: single
+  sequence:
+  - else:
+    - action: switch.turn_on
+      target:
+        entity_id:
+        - switch.sonoff_trvzb_wohnzimmer_1_geoffnetes_fenster
+        - switch.sonoff_trvzb_wohnzimmer_2_geoffnetes_fenster
+    if:
+    - condition: state
+      entity_id: switch.sonoff_trvzb_wohnzimmer_1_geoffnetes_fenster
+      state: 'on'
+    then:
+    - action: switch.turn_off
+      target:
+        entity_id:
+        - switch.sonoff_trvzb_wohnzimmer_1_geoffnetes_fenster
+        - switch.sonoff_trvzb_wohnzimmer_2_geoffnetes_fenster
+roborock_meldung:
+  alias: 'Roborock: Meldung senden oder zuruecknehmen'
+  description: Ersetzt die Push-Meldungen der Roborock-App. Schickt an Alex und
+    Sam, aktiv=false nimmt die Meldung zurueck. Seit 16.11.2026 nur noch eine
+    Huelle um script.melden (Kanal Roborock); die Felder bleiben, damit die Roborock-Automation
+    unveraendert bleibt.
+  fields:
+    aktiv:
+      description: true sendet, false nimmt zurueck
+      required: true
+      selector:
+        boolean: {}
+    symbol:
+      default: mdi:robot-vacuum
+      description: MDI-Symbol
+    tag:
+      description: Eindeutige Kennung, ersetzt eine bestehende Meldung
+      example: roborock_fehler
+      required: true
+    text:
+      description: Text der Meldung
+    titel:
+      description: Titel der Meldung
+    wichtig:
+      default: false
+      description: true = hohe Prioritaet (Fehler)
+      selector:
+        boolean: {}
+  icon: mdi:robot-vacuum
+  max: 10
+  mode: queued
+  sequence:
+  - action: script.melden
+    continue_on_error: true
+    data:
+      tag: '{{ tag }}'
+      aktiv: '{{ aktiv | default(true) | bool }}'
+      titel: '{{ titel | default('''') }}'
+      text: '{{ text | default('''') }}'
+      kanal: Roborock
+      symbol: '{{ symbol | default(''mdi:robot-vacuum'', true) }}'
+      wichtig: '{{ wichtig | default(false) | bool }}'

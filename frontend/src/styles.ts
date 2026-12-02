@@ -52,6 +52,10 @@ export const styles = css`
     color: var(--app-header-text-color, var(--re-on-accent));
     border-bottom: 1px solid var(--app-header-border-bottom, transparent);
   }
+  .bar .mark {
+    display: flex;
+    padding-left: 6px;
+  }
   .bar .name {
     font-size: 20px;
     padding-left: 8px;

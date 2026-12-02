@@ -1,0 +1,126 @@
+{#-
+  Farbbewertung fuer Temperatur und Luftfeuchte in den Raumkacheln des
+  Dashboards "Zuhause" (seit 23.10.2026).
+
+  Skala, fuer beide Werte gleich, in den Aurora-Farben des Themes "zuhause"
+  (dort fuer Hell und Dunkel getrennt definiert):
+    blue        zh-eis      deutlich zu kalt / zu trocken
+    light-blue  zh-cyan     etwas zu kalt / etwas trocken
+    green       zh-tuerkis  passt (Aurora-Farbe fuer "gut/aktiv")
+    amber       zh-amber    etwas zu warm / etwas zu feucht
+    orange      zh-glut     deutlich zu warm / zu feucht
+    red         zh-koralle  stark zu warm / Schimmelgefahr
+
+  Grenzen je Raum als [blau unter, hellblau unter, gruen bis, amber bis,
+  orange bis]. Darueber rot. Geprueft wird ungerundet.
+
+  Darstellung: Werte als dezent getoente Pills (wie die Chips im Kopf).
+  Eingebunden in den Raumkacheln per card_mod unter "ha-tile-info$"
+  (Mushroom 5 nutzt HAs Tile-Info) und "mushroom-state-info$" (aeltere
+  Mushroom-Versionen).
+
+  Nach jeder Aenderung: homeassistant.reload_custom_templates
+-#}
+{%- from 'zuhause.jinja' import raum -%}
+
+{#- bewertung(r, art)  art: temp | feuchte  ->  Farbname oder leer -#}
+{%- macro bewertung(r, art) -%}
+{%- set quelle = {
+  'wohnzimmer': ['climate.better_thermostat_wohnzimmer_heizung', 'sensor.sonoff_snzb_02d_wohnzimmer_luftfeuchtigkeit'],
+  'schlafzimmer': ['climate.schlafzimmer_heizung', 'sensor.sonoff_snzb_02d_schlafzimmer_luftfeuchtigkeit'],
+  'kinderzimmer': ['climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat', ''],
+  'badezimmer': ['climate.sonoff_trvzb_badezimmer_thermostat', 'sensor.sonoff_snzb_02d_badezimmer_luftfeuchtigkeit'],
+  'vorzimmer': ['climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat', '']
+} -%}
+{#- Temperatur: Wohnraeume 20-23,5, Kinderzimmer etwas kuehler,
+    Schlafzimmer 17-20,5 (Schlaftemperatur), Bad waermer, Vorzimmer kuehler -#}
+{%- set temp = {
+  'wohnzimmer':   [18, 20, 23.5, 25, 27],
+  'kinderzimmer': [18, 20, 23, 24.5, 26],
+  'schlafzimmer': [16, 17, 20.5, 22.5, 25],
+  'badezimmer':   [19, 21, 24.5, 26, 28],
+  'vorzimmer':    [15, 17, 22, 24, 26]
+} -%}
+{#- Feuchte: Wohnraeume 40-60 %, ab 70 % Schimmelgefahr.
+    Bad toleranter, weil Duschen dort normal ist. -#}
+{%- set feuchte = {'badezimmer': [30, 40, 65, 75, 85]} -%}
+{%- set q = quelle.get(r, ['', '']) -%}
+{%- set v = state_attr(q[0], 'current_temperature') if art == 'temp'
+       else (states(q[1]) if q[1] != '' else none) -%}
+{%- set g = temp.get(r, [18, 20, 23.5, 25, 27]) if art == 'temp'
+       else feuchte.get(r, [30, 40, 60, 65, 70]) -%}
+{%- if v is not none and is_number(v) -%}
+{%- set x = v | float -%}
+{{- 'blue' if x < g[0] else 'light-blue' if x < g[1] else 'green' if x <= g[2]
+    else 'amber' if x <= g[3] else 'orange' if x <= g[4] else 'red' -}}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Pill-Stil zum Farbnamen: Theme-Variable mit Rueckfall auf die Dunkelwerte -#}
+{%- macro _pill(n) -%}
+{%- set m = {'blue': ['eis', '125, 211, 252'], 'light-blue': ['cyan', '34, 211, 238'],
+             'green': ['tuerkis', '45, 212, 191'], 'amber': ['amber', '251, 191, 36'],
+             'orange': ['glut', '251, 146, 60'], 'red': ['koralle', '251, 113, 133']} -%}
+{%- if n in m -%}
+{%- set rgb = 'var(--zh-' ~ m[n][0] ~ '-rgb, ' ~ m[n][1] ~ ')' -%}
+color: rgb({{ rgb }});
+  background: rgba({{ rgb }}, 0.14);
+  box-shadow: inset 0 0 0 1px rgba({{ rgb }}, 0.22);
+  font-weight: 600;
+{%- else -%}
+color: var(--secondary-text-color);
+  background: var(--zh-glas-hell, rgba(127, 127, 127, 0.08));
+{%- endif -%}
+{%- endmacro -%}
+
+{#-
+  raum_css(r): Stil fuer die Info-Zeile der Raumkachel.
+  Der Kacheltext aus raum(r, 'text') wird zerlegt: Temperatur als Pill in
+  ihrer Farbe, dahinter Feuchte als Pill in ihrer Farbe. Sonderzustaende
+  (heizt, Hand, Fenster ...) stehen als normaler Text daneben.
+  Offline: kein Stil, der Normaltext bleibt.
+-#}
+{%- macro raum_css(r) -%}
+{%- set text = raum(r, 'text') -%}
+{%- if raum(r, 'zustand') != 'offline' and text != '' -%}
+{%- set t = text.split(' · ')[0] -%}
+{%- set rest = text[t | length:] -%}
+{%- set rest = rest[3:] if rest.startswith(' · ') else rest -%}
+{%- set ist_feuchte = rest.endswith('%') -%}
+{%- set tc = bewertung(r, 'temp') -%}
+{%- set fc = bewertung(r, 'feuchte') if ist_feuchte else '' -%}
+.secondary {
+  font-size: 0 !important;
+  display: block !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  padding-top: 2px;
+}
+.secondary::before {
+  content: "{{ t | replace('"', '') }}";
+  display: inline-block;
+  font-size: var(--card-secondary-font-size, 12px);
+  line-height: 1.6;
+  padding: 0 7px;
+  border-radius: 8px;
+  {{ _pill(tc) }}
+}
+{%- if rest != '' %}
+.secondary::after {
+  content: "{{ rest | replace('"', '') }}";
+  display: inline-block;
+  font-size: var(--card-secondary-font-size, 12px);
+  line-height: 1.6;
+  margin-left: 5px;
+  {%- if ist_feuchte %}
+  padding: 0 7px;
+  border-radius: 8px;
+  {{ _pill(fc) }}
+  {%- else %}
+  color: var(--secondary-text-color);
+  {%- endif %}
+}
+{%- endif %}
+{%- endif -%}
+{%- endmacro -%}

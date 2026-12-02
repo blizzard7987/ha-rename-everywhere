@@ -1,0 +1,1949 @@
+navbar-templates:
+  alltag:
+    desktop:
+      position: left
+      show_labels: true
+    haptic:
+      url: true
+    mobile:
+      show_labels: true
+    routes:
+      - icon: mdi:home-variant-outline
+        icon_selected: mdi:home-variant
+        label: Zuhause
+        url: /zuhause-neu/zuhause
+      - icon: mdi:thermometer
+        icon_selected: mdi:thermometer-lines
+        label: Klima
+        url: /zuhause-neu/klima
+      - icon: mdi:play-circle-outline
+        icon_selected: mdi:play-circle
+        label: Medien
+        url: /zuhause-neu/medien
+      - icon: mdi:view-grid-outline
+        icon_selected: mdi:view-grid
+        label: Haus
+        url: /zuhause-neu/haus
+    styles: >-
+      .navbar { --navbar-primary-color: var(--al-gruen, #3E8E6A); }
+
+      .navbar-card { background: var(--al-card, #FFFFFF) !important; border: 1px
+      solid var(--al-line2, rgba(43,42,40,0.06)) !important; box-shadow: 0 2px
+      12px var(--al-schatten, rgba(90,74,53,0.10)) !important; }
+views:
+  - back_path: /zuhause-neu/zuhause
+    icon: mdi:thermometer
+    max_columns: 3
+    path: klima
+    sections:
+      - cards:
+          - type: custom:button-card
+            template: al_seitenkopf
+            grid_options:
+              columns: 12
+            variables:
+              titel: Klima
+              sub: Heizung, Luft und Modi
+          - type: custom:button-card
+            template: al_heizhero
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: binary_sensor.heizung_handbetrieb_aktiv
+                state: 'off'
+            tap_action:
+              action: none
+          - type: custom:button-card
+            template: al_heizhero
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: binary_sensor.heizung_handbetrieb_aktiv
+                state: 'on'
+            tap_action:
+              action: perform-action
+              perform_action: input_datetime.set_datetime
+              target:
+                entity_id:
+                  - input_datetime.heizung_manuell_wohnzimmer
+                  - input_datetime.heizung_manuell_schlafzimmer
+                  - input_datetime.heizung_manuell_kinderzimmer
+                  - input_datetime.heizung_manuell_badezimmer
+                  - input_datetime.heizung_manuell_vorzimmer
+              data:
+                datetime: '2000-01-01 00:00:00'
+              confirmation:
+                text: Handbetrieb in allen Räumen beenden?
+          - type: custom:button-card
+            template: al_leer
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+                head('mdi:tune-variant','Modus',''); ]]]
+            grid_options:
+              columns: 12
+          - type: custom:button-card
+            template: al_modus
+            entity: input_boolean.gaeste_modus
+            grid_options:
+              columns: 4
+            variables:
+              name: Gäste
+              sub: Alle auf Komfort
+              icon: mdi:account-group
+              col: purple
+            tap_action:
+              action: toggle
+          - type: custom:button-card
+            template: al_modus
+            entity: input_boolean.heizung_urlaub
+            grid_options:
+              columns: 4
+            variables:
+              name: Frostschutz
+              sub: Für Urlaub
+              icon: mdi:snowflake
+              col: blue
+            tap_action:
+              action: perform-action
+              perform_action: input_boolean.turn_on
+              target:
+                entity_id: input_boolean.heizung_urlaub
+              confirmation:
+                text: Frostschutz einschalten? Alle Räume gehen auf 7 °C.
+            visibility:
+              - condition: state
+                entity: input_boolean.heizung_urlaub
+                state: 'off'
+          - type: custom:button-card
+            template: al_modus
+            entity: input_boolean.heizung_urlaub
+            grid_options:
+              columns: 4
+            variables:
+              name: Frostschutz
+              sub: Für Urlaub
+              icon: mdi:snowflake
+              col: blue
+            tap_action:
+              action: perform-action
+              perform_action: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.heizung_urlaub
+            visibility:
+              - condition: state
+                entity: input_boolean.heizung_urlaub
+                state: 'on'
+          - type: custom:button-card
+            template: al_modus
+            entity: input_boolean.heizung_saison_aus
+            grid_options:
+              columns: 4
+            variables:
+              name: Sommerpause
+              sub: Heizung aus
+              icon: mdi:sun-thermometer-outline
+              col: amber
+            tap_action:
+              action: perform-action
+              perform_action: input_boolean.turn_on
+              target:
+                entity_id: input_boolean.heizung_saison_aus
+              confirmation:
+                text: >-
+                  Sommerpause einschalten? Die Heizsaison endet, alle Räume
+                  gehen auf 7 °C.
+            visibility:
+              - condition: state
+                entity: input_boolean.heizung_saison_aus
+                state: 'off'
+          - type: custom:button-card
+            template: al_modus
+            entity: input_boolean.heizung_saison_aus
+            grid_options:
+              columns: 4
+            variables:
+              name: Sommerpause
+              sub: Heizung aus
+              icon: mdi:sun-thermometer-outline
+              col: amber
+            tap_action:
+              action: perform-action
+              perform_action: input_boolean.turn_off
+              target:
+                entity_id: input_boolean.heizung_saison_aus
+            visibility:
+              - condition: state
+                entity: input_boolean.heizung_saison_aus
+                state: 'on'
+          - type: custom:button-card
+            template: al_basis
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return `<div
+                style="display:flex;align-items:center;justify-content:center;width:100%;gap:8px;font-size:14px;font-weight:700;color:var(--al-ink,
+                #2B2A28)"><ha-icon icon="mdi:calendar-refresh"
+                style="--mdc-icon-size:18px;display:flex;flex:none;width:18px;margin:0"></ha-icon>Heizplan
+                jetzt neu anwenden</div>`; ]]]
+            styles:
+              card:
+                - background: 'var(--al-sand2, #EFE9DF)'
+                  box-shadow: none
+                  padding: 11px
+                  border-radius: 16px
+            tap_action:
+              action: perform-action
+              perform_action: script.heizung_anwenden
+              data: {}
+            grid_options:
+              columns: 12
+        type: grid
+      - cards:
+          - type: custom:button-card
+            template: al_leer
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+                head('mdi:radiator','Räume',''); ]]]
+            grid_options:
+              columns: 12
+          - type: custom:button-card
+            template: al_basis
+            custom_fields:
+              r0:
+                card:
+                  type: custom:button-card
+                  template: al_raumzeile
+                  entity: climate.better_thermostat_wohnzimmer_heizung
+                  triggers_update:
+                    - sensor.alltag_raum_wohnzimmer
+                  variables:
+                    r: wohnzimmer
+                  custom_fields:
+                    info:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_info
+                        entity: sensor.alltag_raum_wohnzimmer
+                        triggers_update:
+                          - climate.better_thermostat_wohnzimmer_heizung
+                          - sensor.heizung_status_wohnzimmer
+                        variables:
+                          r: wohnzimmer
+                          name: Wohnzimmer
+                          icon: al:wohnzimmer
+                        tap_action:
+                          action: navigate
+                          navigation_path: /zuhause-neu/zuhause#wohnzimmer
+                        hold_action:
+                          action: more-info
+                          entity: climate.better_thermostat_wohnzimmer_heizung
+                    minus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.better_thermostat_wohnzimmer_heizung
+                        variables:
+                          d: -0.5
+                    plus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.better_thermostat_wohnzimmer_heizung
+                        variables:
+                          d: 0.5
+              r1:
+                card:
+                  type: custom:button-card
+                  template: al_raumzeile
+                  entity: climate.schlafzimmer_heizung
+                  triggers_update:
+                    - sensor.alltag_raum_schlafzimmer
+                  variables:
+                    r: schlafzimmer
+                  custom_fields:
+                    info:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_info
+                        entity: sensor.alltag_raum_schlafzimmer
+                        triggers_update:
+                          - climate.schlafzimmer_heizung
+                          - sensor.heizung_status_schlafzimmer
+                        variables:
+                          r: schlafzimmer
+                          name: Schlafzimmer
+                          icon: al:schlafzimmer
+                        tap_action:
+                          action: navigate
+                          navigation_path: /zuhause-neu/zuhause#schlafzimmer
+                        hold_action:
+                          action: more-info
+                          entity: climate.schlafzimmer_heizung
+                    minus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.schlafzimmer_heizung
+                        variables:
+                          d: -0.5
+                    plus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.schlafzimmer_heizung
+                        variables:
+                          d: 0.5
+              r2:
+                card:
+                  type: custom:button-card
+                  template: al_raumzeile
+                  entity: climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+                  triggers_update:
+                    - sensor.alltag_raum_kinderzimmer
+                  variables:
+                    r: kinderzimmer
+                  custom_fields:
+                    info:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_info
+                        entity: sensor.alltag_raum_kinderzimmer
+                        triggers_update:
+                          - climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+                          - sensor.heizung_status_kinderzimmer
+                        variables:
+                          r: kinderzimmer
+                          name: Kinderzimmer
+                          icon: al:kinderzimmer
+                        tap_action:
+                          action: navigate
+                          navigation_path: /zuhause-neu/zuhause#kinderzimmer
+                        hold_action:
+                          action: more-info
+                          entity: climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+                    minus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+                        variables:
+                          d: -0.5
+                    plus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+                        variables:
+                          d: 0.5
+              r3:
+                card:
+                  type: custom:button-card
+                  template: al_raumzeile
+                  entity: climate.sonoff_trvzb_badezimmer_thermostat
+                  triggers_update:
+                    - sensor.alltag_raum_badezimmer
+                  variables:
+                    r: badezimmer
+                  custom_fields:
+                    info:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_info
+                        entity: sensor.alltag_raum_badezimmer
+                        triggers_update:
+                          - climate.sonoff_trvzb_badezimmer_thermostat
+                          - sensor.heizung_status_badezimmer
+                        variables:
+                          r: badezimmer
+                          name: Badezimmer
+                          icon: al:badezimmer
+                        tap_action:
+                          action: navigate
+                          navigation_path: /zuhause-neu/zuhause#badezimmer
+                        hold_action:
+                          action: more-info
+                          entity: climate.sonoff_trvzb_badezimmer_thermostat
+                    minus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.sonoff_trvzb_badezimmer_thermostat
+                        variables:
+                          d: -0.5
+                    plus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.sonoff_trvzb_badezimmer_thermostat
+                        variables:
+                          d: 0.5
+              r4:
+                card:
+                  type: custom:button-card
+                  template: al_raumzeile
+                  entity: climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+                  triggers_update:
+                    - sensor.alltag_raum_vorzimmer
+                  variables:
+                    r: vorzimmer
+                  custom_fields:
+                    info:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_info
+                        entity: sensor.alltag_raum_vorzimmer
+                        triggers_update:
+                          - climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+                          - sensor.heizung_status_vorzimmer
+                        variables:
+                          r: vorzimmer
+                          name: Vorzimmer
+                          icon: al:vorzimmer
+                        tap_action:
+                          action: navigate
+                          navigation_path: /zuhause-neu/zuhause#vorzimmer
+                        hold_action:
+                          action: more-info
+                          entity: climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+                    minus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+                        variables:
+                          d: -0.5
+                    plus:
+                      card:
+                        type: custom:button-card
+                        template: al_raum_stufe
+                        entity: climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+                        variables:
+                          d: 0.5
+            styles:
+              card:
+                - padding: 2px 16px
+              grid:
+                - grid-template-areas: '"r0" "r1" "r2" "r3" "r4"'
+              custom_fields:
+                r0:
+                  - border-top: none
+                r1:
+                  - border-top: 1px solid var(--al-line2, rgba(43,42,40,0.08))
+                r2:
+                  - border-top: 1px solid var(--al-line2, rgba(43,42,40,0.08))
+                r3:
+                  - border-top: 1px solid var(--al-line2, rgba(43,42,40,0.08))
+                r4:
+                  - border-top: 1px solid var(--al-line2, rgba(43,42,40,0.08))
+            tap_action:
+              action: none
+            grid_options:
+              columns: 12
+          - type: custom:button-card
+            template: al_leer
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+                head('mdi:water-percent','Luft',''); ]]]
+            grid_options:
+              columns: 12
+          - type: custom:button-card
+            template: al_basis
+            entity: sensor.lueften_status
+            triggers_update:
+              - sensor.alltag_raum_wohnzimmer
+              - sensor.alltag_raum_schlafzimmer
+              - sensor.alltag_raum_kinderzimmer
+              - sensor.alltag_raum_badezimmer
+              - sensor.alltag_raum_vorzimmer
+              - input_number.feuchte_empfehlung_ab
+              - input_number.feuchte_grenze
+              - sensor.absolute_luftfeuchte_aussen
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+                a=entity.attributes;const S=hass.states;const
+                rows=[["Wohnzimmer", "wohnzimmer"], ["Schlafzimmer",
+                "schlafzimmer"], ["Kinderzimmer", "kinderzimmer"],
+                ["Badezimmer", "badezimmer"]];const
+                u=Number(S['input_number.feuchte_empfehlung_ab']?.state||55);const
+                g=Number(S['input_number.feuchte_grenze']?.state||65);const
+                pos=v=>Math.max(0,Math.min(100,(v-30)/50*100));let
+                bars='';rows.forEach(([n,r])=>{const
+                x=S['sensor.alltag_raum_'+r]?.attributes||{};const
+                v=Number(x.feuchte);if(isNaN(v)||x.feuchte==='')return;const
+                c=fc(x.feuchte_farbe||'grey')[0];bars+=`<div
+                style="display:grid;grid-template-columns:96px 1fr
+                44px;align-items:center;gap:10px;margin-top:9px"><div
+                style="font-size:13px;color:var(--al-ink,
+                #2B2A28)">${n}</div><div
+                style="position:relative;height:9px;border-radius:5px;background:var(--al-sand2,
+                #EFE9DF)"><div
+                style="position:absolute;left:0;top:0;bottom:0;width:${pos(v)}%;border-radius:5px;background:${c}"></div><div
+                style="position:absolute;left:${pos(u)}%;top:-4px;bottom:-4px;border-left:1.5px
+                dashed var(--al-amber, #C8781F)"></div><div
+                style="position:absolute;left:${pos(g)}%;top:-4px;bottom:-4px;border-left:1.5px
+                dashed var(--al-rot, #C4473A)"></div></div><div
+                style="font-size:13px;font-weight:800;color:${c};text-align:right">${v}
+                %</div></div>`;});const mk=`<div
+                style="display:grid;grid-template-columns:96px 1fr
+                44px;gap:10px;margin-top:12px"><div></div><div
+                style="position:relative;height:12px;font-size:10px;font-weight:700"><span
+                style="position:absolute;left:${pos(u)}%;transform:translateX(-50%);color:var(--al-amber,
+                #C8781F)">${u}</span><span
+                style="position:absolute;left:${pos(g)}%;transform:translateX(-50%);color:var(--al-rot,
+                #C4473A)">${g}</span></div><div></div></div>`;const
+                au=Number(S['sensor.absolute_luftfeuchte_aussen']?.state);const
+                inn=['wohnzimmer','schlafzimmer','kinderzimmer'].map(r=>Number(S['sensor.absolute_luftfeuchte_'+r]?.state)).filter(x=>!isNaN(x));const
+                im=inn.length?inn.reduce((p,q)=>p+q,0)/inn.length:NaN;const
+                fuss=isNaN(au)?'':`Wassergehalt außen ${num(au)} g/m³ – innen
+                ~${isNaN(im)?'–':Math.round(im)} g/m³`;return `<div
+                style="display:flex;align-items:center;gap:14px">${sq(a.symbol||'mdi:weather-windy',a.farbe||'green',44)}<div
+                style="flex:1;min-width:0"><div
+                style="font-size:17px;font-weight:800;color:var(--al-ink,
+                #2B2A28)">${a.titel||''}</div><div
+                style="font-size:13px;color:var(--al-soft,
+                #5E5850);margin-top:2px">${a.text||''}</div></div></div>${mk}${bars}<div
+                style="height:1px;background:var(--al-line2,
+                rgba(43,42,40,0.08));margin:14px 0 10px"></div><div
+                style="font-size:13px;color:var(--al-soft,
+                #5E5850)">${fuss}</div>`; ]]]
+            styles:
+              card:
+                - padding: 16px 18px
+            tap_action:
+              action: more-info
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 12
+          - type: custom:button-card
+            template: al_basis
+            entity: switch.badlufter
+            triggers_update:
+              - sensor.sonoff_snzb_02d_badezimmer_luftfeuchtigkeit
+            custom_fields:
+              c: "[[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const on=entity.state==='on';const f=hass.states['sensor.sonoff_snzb_02d_badezimmer_luftfeuchtigkeit']?.state;return `<div style=\"display:flex;align-items:center;gap:12px\">${sq('mdi:fan',on?'blue':'grey',40)}<div style=\"min-width:0\"><div style=\"font-size:15px;font-weight:800;color:var(--al-ink, #2B2A28)\">Badlüfter</div><div style=\"font-size:12.5px;color:var(--al-soft, #5E5850);margin-top:1px\">${on?'Läuft':'Aus'} · ${f!=null&&!isNaN(f)?Math.round(f):'–'}\_%</div></div></div>`; ]]]"
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
+          - type: custom:button-card
+            template: al_basis
+            entity: climate.schlafzimmer_midea_portasplit
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+                s=entity.state;const
+                m={cool:'Kühlen',heat:'Heizen',dry:'Entfeuchten',fan_only:'Lüften',auto:'Automatik',off:'Aus'}[s]||s;const
+                t=entity.attributes.temperature;return `<div
+                style="display:flex;align-items:center;gap:12px">${sq('mdi:air-conditioner',s==='off'?'grey':'teal',40)}<div
+                style="min-width:0"><div
+                style="font-size:15px;font-weight:800;color:var(--al-ink,
+                #2B2A28)">Klimaanlage</div><div
+                style="font-size:12.5px;color:var(--al-soft,
+                #5E5850);margin-top:1px">${m}${s!=='off'&&t?' · Soll
+                '+num(t,0)+' °C':''}</div></div></div>`; ]]]
+            tap_action:
+              action: more-info
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
+            visibility:
+              - condition: state
+                entity: climate.schlafzimmer_midea_portasplit
+                state_not: unavailable
+        type: grid
+      - cards:
+          - type: custom:button-card
+            template: al_leer
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+                head('mdi:chart-line','Verläufe',''); ]]]
+            grid_options:
+              columns: 12
+          - type: custom:button-card
+            template: al_leer
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return `<div
+                style="font-size:14px;font-weight:700;color:var(--al-soft,
+                #5E5850)">Temperatur 24 h</div>`; ]]]
+            styles:
+              card:
+                - padding: 4px 4px 0
+            grid_options:
+              columns: 12
+          - apex_config:
+              chart:
+                height: 260
+              legend:
+                horizontalAlign: left
+                position: top
+              stroke:
+                dashArray:
+                  - 0
+                  - 0
+                  - 0
+                  - 0
+                  - 0
+                  - 5
+              tooltip:
+                x:
+                  format: HH:mm
+            graph_span: 24h
+            series:
+              - attribute: current_temperature
+                color: '#C8781F'
+                curve: smooth
+                entity: climate.better_thermostat_wohnzimmer_heizung
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Wohnzimmer
+                stroke_width: 2
+                type: line
+              - attribute: current_temperature
+                color: '#6B5BA8'
+                curve: smooth
+                entity: climate.schlafzimmer_heizung
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Schlafzimmer
+                stroke_width: 2
+                type: line
+              - attribute: current_temperature
+                color: '#2F8C8C'
+                curve: smooth
+                entity: climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Kinderzimmer
+                stroke_width: 2
+                type: line
+              - attribute: current_temperature
+                color: '#3D78B0'
+                curve: smooth
+                entity: climate.sonoff_trvzb_badezimmer_thermostat
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Badezimmer
+                stroke_width: 2
+                type: line
+              - attribute: current_temperature
+                color: '#C25A8A'
+                curve: smooth
+                entity: climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Vorzimmer
+                stroke_width: 2
+                type: line
+              - attribute: temperature
+                color: '#9A9288'
+                curve: smooth
+                entity: weather.forecast_home
+                group_by:
+                  duration: 30min
+                  func: avg
+                name: Außen
+                stroke_dash: 5
+                stroke_width: 1.5
+                type: line
+            type: custom:apexcharts-card
+            update_interval: 5min
+            yaxis:
+              - apex_config:
+                  tickAmount: 4
+                decimals: 0
+            grid_options:
+              columns: 12
+            config_templates: al
+            card_mod:
+              style: >-
+                .apexcharts-xaxis-label,.apexcharts-yaxis-label{fill:var(--al-muted,
+                #7A746C)}.apexcharts-legend-text{color:var(--al-soft,
+                #5E5850)!important}.apexcharts-gridline{stroke:var(--al-line2,
+                rgba(43,42,40,0.08))}.apexcharts-tooltip,.apexcharts-xaxistooltip{background:var(--al-card,
+                #FFFFFF)!important;color:var(--al-ink,
+                #2B2A28)!important;border:1px solid var(--al-line2,
+                rgba(43,42,40,0.08))!important;box-shadow:0 4px 14px
+                var(--al-schatten,
+                rgba(90,74,53,0.08))!important}.apexcharts-tooltip-title{background:var(--al-sand,
+                #F1ECE4)!important;border-bottom:none!important}
+          - type: custom:button-card
+            template: al_leer
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return `<div
+                style="font-size:14px;font-weight:700;color:var(--al-soft,
+                #5E5850)">Luftfeuchte innen 48 h</div>`; ]]]
+            styles:
+              card:
+                - padding: 4px 4px 0
+            grid_options:
+              columns: 12
+          - apex_config:
+              annotations:
+                yaxis:
+                  - borderColor: '#C4473A'
+                    label:
+                      offsetX: 8
+                      position: left
+                      style:
+                        background: transparent
+                        color: '#C4473A'
+                        fontSize: 11px
+                      text: Lüften ab 65 %
+                      textAnchor: start
+                    strokeDashArray: 5
+                    'y': 65
+              chart:
+                height: 260
+              legend:
+                horizontalAlign: left
+                position: top
+              tooltip:
+                x:
+                  format: dd.MM. HH:mm
+            graph_span: 48h
+            series:
+              - color: '#C8781F'
+                curve: smooth
+                entity: sensor.sonoff_snzb_02d_wohnzimmer_luftfeuchtigkeit
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Wohnzimmer
+                stroke_width: 2
+                type: line
+              - color: '#6B5BA8'
+                curve: smooth
+                entity: sensor.sonoff_snzb_02d_schlafzimmer_luftfeuchtigkeit
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Schlafzimmer
+                stroke_width: 2
+                type: line
+              - color: '#2F8C8C'
+                curve: smooth
+                entity: sensor.sonoff_snzb_02d_kinderzimmer_luftfeuchtigkeit
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Kinderzimmer
+                stroke_width: 2
+                type: line
+              - color: '#3D78B0'
+                curve: smooth
+                entity: sensor.sonoff_snzb_02d_badezimmer_luftfeuchtigkeit
+                group_by:
+                  duration: 10min
+                  func: avg
+                name: Badezimmer
+                stroke_width: 2
+                type: line
+            type: custom:apexcharts-card
+            update_interval: 10min
+            yaxis:
+              - apex_config:
+                  tickAmount: 5
+                decimals: 0
+                max: 100
+                min: 30
+            grid_options:
+              columns: 12
+            config_templates: al
+            card_mod:
+              style: >-
+                .apexcharts-xaxis-label,.apexcharts-yaxis-label{fill:var(--al-muted,
+                #7A746C)}.apexcharts-legend-text{color:var(--al-soft,
+                #5E5850)!important}.apexcharts-gridline{stroke:var(--al-line2,
+                rgba(43,42,40,0.08))}.apexcharts-tooltip,.apexcharts-xaxistooltip{background:var(--al-card,
+                #FFFFFF)!important;color:var(--al-ink,
+                #2B2A28)!important;border:1px solid var(--al-line2,
+                rgba(43,42,40,0.08))!important;box-shadow:0 4px 14px
+                var(--al-schatten,
+                rgba(90,74,53,0.08))!important}.apexcharts-tooltip-title{background:var(--al-sand,
+                #F1ECE4)!important;border-bottom:none!important}
+          - type: custom:button-card
+            template: al_leer
+            custom_fields:
+              c: >-
+                [[[ const
+                {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return `<div
+                style="font-size:14px;font-weight:700;color:var(--al-soft,
+                #5E5850)">Wassergehalt innen vs. außen 48 h</div>`; ]]]
+            styles:
+              card:
+                - padding: 4px 4px 0
+            grid_options:
+              columns: 12
+          - apex_config:
+              chart:
+                height: 260
+              legend:
+                horizontalAlign: left
+                position: top
+              stroke:
+                dashArray:
+                  - 0
+                  - 0
+                  - 0
+                  - 0
+                  - 5
+              tooltip:
+                x:
+                  format: dd.MM. HH:mm
+            graph_span: 48h
+            series:
+              - color: '#C8781F'
+                curve: smooth
+                entity: sensor.absolute_luftfeuchte_wohnzimmer
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Wohnzimmer
+                stroke_width: 2
+                type: line
+              - color: '#6B5BA8'
+                curve: smooth
+                entity: sensor.absolute_luftfeuchte_schlafzimmer
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Schlafzimmer
+                stroke_width: 2
+                type: line
+              - color: '#3D78B0'
+                curve: smooth
+                entity: sensor.absolute_luftfeuchte_badezimmer
+                group_by:
+                  duration: 10min
+                  func: avg
+                name: Badezimmer
+                stroke_width: 2
+                type: line
+              - color: '#2F8C8C'
+                curve: smooth
+                entity: sensor.absolute_luftfeuchte_kinderzimmer
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Kinderzimmer
+                stroke_width: 2
+                type: line
+              - color: '#9A9288'
+                curve: smooth
+                entity: sensor.absolute_luftfeuchte_aussen
+                group_by:
+                  duration: 20min
+                  func: avg
+                name: Außen
+                stroke_dash: 5
+                stroke_width: 1.5
+                type: line
+            type: custom:apexcharts-card
+            update_interval: 10min
+            yaxis:
+              - apex_config:
+                  tickAmount: 4
+                decimals: 0
+            grid_options:
+              columns: 12
+            config_templates: al
+            card_mod:
+              style: >-
+                .apexcharts-xaxis-label,.apexcharts-yaxis-label{fill:var(--al-muted,
+                #7A746C)}.apexcharts-legend-text{color:var(--al-soft,
+                #5E5850)!important}.apexcharts-gridline{stroke:var(--al-line2,
+                rgba(43,42,40,0.08))}.apexcharts-tooltip,.apexcharts-xaxistooltip{background:var(--al-card,
+                #FFFFFF)!important;color:var(--al-ink,
+                #2B2A28)!important;border:1px solid var(--al-line2,
+                rgba(43,42,40,0.08))!important;box-shadow:0 4px 14px
+                var(--al-schatten,
+                rgba(90,74,53,0.08))!important}.apexcharts-tooltip-title{background:var(--al-sand,
+                #F1ECE4)!important;border-bottom:none!important}
+          - content: >-
+              <small>Lüften trocknet nur, wenn die gestrichelte Außenlinie
+              **unter** den Raumlinien liegt.</small>
+            text_only: true
+            type: markdown
+          - template: alltag
+            type: custom:navbar-card
+        type: grid
+    subview: true
+    theme: alltag
+    title: Klima
+    type: sections
+button_card_templates:
+  al_basis:
+    show_icon: false
+    show_label: false
+    show_name: false
+    show_state: false
+    styles:
+      card:
+        - background: 'var(--al-card, #FFFFFF)'
+          border-radius: 20px
+          border: none
+          box-shadow: 0 2px 10px var(--al-schatten, rgba(90, 74, 53, 0.08))
+          padding: 14px 16px
+          color: 'var(--al-ink, #2B2A28)'
+          font-family: '''Plus Jakarta Sans'', Roboto, Noto, sans-serif'
+          font-variant-numeric: tabular-nums
+      custom_fields:
+        c:
+          - width: 100%
+            text-align: left
+            justify-self: stretch
+            white-space: normal
+            overflow: visible
+            display: block
+      grid:
+        - grid-template-areas: '"c"'
+          grid-template-columns: 1fr
+    variables:
+      lib: >-
+        [[[ const F={green:['var(--al-gruen, #3E8E6A)','var(--al-gruen-hell,
+        #E7F2EA)','var(--at-gruen, #3E8E6A)'],amber:['var(--al-amber,
+        #C8781F)','var(--al-amber-hell, #FBEFD9)','var(--at-amber,
+        #C8781F)'],orange:['var(--al-orange, #D9662B)','var(--al-orange-hell,
+        #FBE6DA)','var(--at-orange, #D9662B)'],red:['var(--al-rot,
+        #C4473A)','var(--al-rot-hell, #F8E1DD)','var(--at-rot,
+        #C4473A)'],blue:['var(--al-blau, #3D78B0)','var(--al-blau-hell,
+        #E1EEF7)','var(--at-blau, #3D78B0)'],'light-blue':['var(--al-blau,
+        #3D78B0)','var(--al-blau-hell, #E1EEF7)','var(--at-blau,
+        #3D78B0)'],purple:['var(--al-lila, #6B5BA8)','var(--al-lila-hell,
+        #EEEAF6)','var(--at-lila, #6B5BA8)'],teal:['var(--al-teal,
+        #2F8C8C)','var(--al-teal-hell, #DFF1F0)','var(--at-teal,
+        #2F8C8C)'],grey:['var(--al-muted, #7A746C)','var(--al-sand,
+        #F1ECE4)','var(--at-muted, #7A746C)'],brown:['var(--al-braun,
+        #9D6830)','var(--al-braun-hell, #F5EBDF)','var(--at-braun,
+        #9D6830)'],yellow:['var(--al-gelb, #B8860B)','var(--al-gelb-hell,
+        #FFF4D6)','var(--at-gelb, #B8860B)']};const fc=c=>F[c]||F.grey;const
+        sq=(i,c,s=40)=>`<div
+        style="width:${s}px;height:${s}px;min-width:${s}px;border-radius:${Math.round(s*0.3)}px;background:${fc(c)[1]};display:flex;align-items:center;justify-content:center"><ha-icon
+        icon="${i}"
+        style="--mdc-icon-size:${Math.round(s*0.55)}px;color:${fc(c)[0]};display:flex"></ha-icon></div>`;const
+        pill=(t,c)=>`<span
+        style="display:inline-block;background:${fc(c)[1]};color:${fc(c)[2]};font-weight:700;font-size:12px;line-height:20px;padding:0
+        8px;border-radius:10px;white-space:nowrap">${t}</span>`;const
+        num=(x,d=1)=>Number(x).toFixed(d).replace('.',',');const
+        ink='var(--al-ink, #2B2A28)',soft='var(--al-soft,
+        #5E5850)',muted='var(--al-muted, #7A746C)';const chev=`<ha-icon
+        icon="mdi:chevron-right"
+        style="--mdc-icon-size:20px;color:${muted};display:flex"></ha-icon>`;const
+        row=(ic,col,t,s,r)=>`<div
+        style="display:flex;align-items:center;gap:14px">${sq(ic,col,44)}<div
+        style="flex:1;min-width:0"><div
+        style="font-size:16px;font-weight:800;color:${ink};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t}</div><div
+        style="font-size:13px;color:${soft};margin-top:2px;line-height:1.35">${s}</div></div>${r?`<div
+        style="text-align:right;align-self:center">${r}</div>`:''}</div>`;const
+        tile=(ic,col,p,n,w,wc,dot)=>`<div style="position:relative">${dot?`<div
+        style="position:absolute;top:2px;right:0;width:10px;height:10px;border-radius:5px;background:${fc(wc)[0]}"></div>`:''}<div
+        style="display:flex;align-items:center;gap:8px">${sq(ic,col,40)}<div
+        style="display:flex;gap:6px;flex-wrap:wrap">${p}</div></div><div
+        style="font-size:16px;font-weight:800;color:${ink};margin-top:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${n}</div><div
+        style="font-size:13px;font-weight:700;color:${fc(wc)[2]};margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${w}</div></div>`;const
+        head=(ic,t,r)=>`<div
+        style="display:flex;align-items:center;gap:8px"><ha-icon icon="${ic}"
+        style="--mdc-icon-size:20px;color:${soft};display:flex"></ha-icon><span
+        style="font-size:18px;font-weight:800;color:${ink};flex:1">${t}</span>${r?`<span
+        style="font-size:13px;font-weight:600;color:${muted}">${r}
+        ›</span>`:''}</div>`;return {F,fc,sq,pill,num,chev,row,tile,head}; ]]]
+    extra_styles: >-
+      ha-card{transition:transform .14s
+      ease}ha-card:not(.disabled):not(:has(button-card)):not(:has(bubble-card)):active{transform:scale(.975)}@media(prefers-reduced-motion:reduce){ha-card{transition:none}ha-card:active{transform:none!important}}
+  al_leer:
+    styles:
+      card:
+        - background: none
+          box-shadow: none
+          padding: 6px 2px 0
+    template: al_basis
+    tap_action:
+      action: none
+    hold_action:
+      action: none
+  al_nest:
+    template: al_basis
+    styles:
+      card:
+        - background: none
+          box-shadow: none
+          padding: '0'
+          border-radius: '0'
+          overflow: visible
+  al_stufe:
+    template: al_basis
+    styles:
+      card:
+        - background: 'var(--al-sand2, #EFE9DF)'
+          box-shadow: none
+          padding: '0'
+          height: 36px
+          width: 38px
+          display: flex
+          align-items: center
+          justify-content: center
+          border-radius: '0'
+  al_seitenkopf:
+    template: al_leer
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+        `<div style="font-size:30px;font-weight:800;color:var(--al-ink,
+        #2B2A28);letter-spacing:-0.5px">${variables.titel}</div><div
+        style="font-size:14px;color:var(--al-muted,
+        #7A746C);margin-top:4px">${variables.sub||''}</div>`; ]]]
+    styles:
+      card:
+        - padding: 10px 2px 4px
+    tap_action:
+      action: none
+    hold_action:
+      action: none
+  al_heizhero:
+    template: al_basis
+    entity: binary_sensor.heizung_handbetrieb_aktiv
+    triggers_update:
+      - climate.better_thermostat_wohnzimmer_heizung
+      - climate.schlafzimmer_heizung
+      - climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+      - climate.sonoff_trvzb_badezimmer_thermostat
+      - climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+      - schedule.heizung_wohnzimmer
+      - schedule.heizung_schlafzimmer
+      - schedule.heizung_kinderzimmer
+      - schedule.heizung_badezimmer
+      - schedule.heizung_vorzimmer
+      - input_datetime.heizung_manuell_wohnzimmer
+      - input_datetime.heizung_manuell_schlafzimmer
+      - input_datetime.heizung_manuell_kinderzimmer
+      - input_datetime.heizung_manuell_badezimmer
+      - input_datetime.heizung_manuell_vorzimmer
+      - sensor.heizung_status_wohnzimmer
+      - sensor.heizung_status_schlafzimmer
+      - sensor.heizung_status_kinderzimmer
+      - sensor.heizung_status_badezimmer
+      - sensor.heizung_status_vorzimmer
+      - input_boolean.heizung_saison_aus
+      - input_boolean.heizung_urlaub
+      - weather.forecast_home
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        R=[["wohnzimmer", "Wohnzimmer", "Wohnzimmer"], ["schlafzimmer",
+        "Schlafzimmer", "Schlafzimmer"], ["kinderzimmer", "Kinderzimmer",
+        "Kind"], ["badezimmer", "Badezimmer", "Bad"], ["vorzimmer", "Vorzimmer",
+        "Vorzimmer"]];const S=hass.states;const
+        saison=S['input_boolean.heizung_saison_aus']?.state==='on';const
+        urlaub=S['input_boolean.heizung_urlaub']?.state==='on';const
+        hand=entity.state==='on';const
+        heizt=R.filter(r=>S['sensor.heizung_status_'+r[0]]?.state==='heizt').length;const
+        au=S['weather.forecast_home']?.attributes?.temperature;const
+        t=saison?'Sommerpause – Heizung aus':urlaub?'Frostschutz für alle
+        Räume':hand?'Handbetrieb aktiv':'Heizung läuft nach Plan';const
+        ic=saison?'mdi:sun-thermometer-outline':urlaub?'mdi:snowflake':hand?'mdi:hand-back-right-outline':'mdi:calendar-clock';const
+        col=saison?'amber':urlaub?'blue':hand?'teal':'green';const s=heizt+'
+        '+(heizt===1?'Raum heizt':'Räume heizen')+(au!==undefined?' · außen
+        '+Math.round(au)+'°':'');const now=new Date();let best=null;let
+        wer=[];R.forEach(r=>{const
+        n=S['schedule.heizung_'+r[0]]?.attributes?.next_event;if(!n)return;const
+        d=new Date(n);if(best===null||d<best-60000){best=d;wer=[r[2]];}else
+        if(Math.abs(d-best)<=60000){wer.push(r[2]);}});const
+        hm=d=>d.toLocaleTimeString('de-AT',{hour:'numeric',minute:'2-digit'});let
+        na='';if(best){const
+        morgen=best.toDateString()!==now.toDateString();na='Nächste Änderung
+        '+(morgen?'morgen ':'')+hm(best)+' · '+wer.join(', ');}const
+        M=[["Wohnzimmer", "input_datetime.heizung_manuell_wohnzimmer"],
+        ["Schlafzimmer", "input_datetime.heizung_manuell_schlafzimmer"],
+        ["Kinderzimmer", "input_datetime.heizung_manuell_kinderzimmer"],
+        ["Badezimmer", "input_datetime.heizung_manuell_badezimmer"],
+        ["Vorzimmer", "input_datetime.heizung_manuell_vorzimmer"]];const
+        hl=M.filter(m=>{const v=S[m[1]]?.state;return v&&new Date(v.replace('
+        ','T'))>now;}).map(m=>m[0]+' bis '+S[m[1]].state.slice(11,16));const
+        dauer=Number(S['input_number.heizung_manuell_dauer']?.state||0);const
+        hz=hl.length?hl.join(', ')+' · tippen = zurück zum Plan':'Kein
+        Handbetrieb · hält sonst '+num(dauer,dauer%1?1:0)+' Std.';const
+        ln=(i,x)=>x?`<div
+        style="display:flex;align-items:center;justify-content:flex-start;width:100%;gap:8px;font-size:13px;color:var(--al-soft,
+        #5E5850);margin-top:6px"><ha-icon icon="${i}"
+        style="--mdc-icon-size:16px;color:var(--al-muted,
+        #7A746C);display:flex"></ha-icon><span
+        style="flex:1;text-align:left">${x}</span></div>`:'';return `<div
+        style="display:flex;align-items:center;gap:14px">${sq(ic,col,44)}<div
+        style="flex:1;min-width:0"><div
+        style="font-size:17px;font-weight:800;color:var(--al-ink,
+        #2B2A28)">${t}</div><div style="font-size:13px;color:var(--al-soft,
+        #5E5850);margin-top:2px">${s}</div></div></div><div
+        style="height:1px;background:var(--al-line2,
+        rgba(43,42,40,0.09));margin:14px 0
+        6px"></div>${saison||urlaub?'':ln('mdi:timer-sand',na)}${ln('mdi:tune-variant',hz)}`;
+        ]]]
+    styles:
+      card:
+        - background: >-
+            linear-gradient(135deg,var(--al-hero-gruen-a, #E6F1E9)
+            0%,var(--al-hero-gruen-b, #F7FAF6) 100%)
+          padding: 18px 18px 14px
+          border-radius: 24px
+    hold_action:
+      action: more-info
+  al_modus:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        on=entity.state==='on';const sw=`<div
+        style="width:42px;height:24px;border-radius:12px;background:${on?'var(--al-gruen,
+        #3E8E6A)':'var(--al-off, #E2DACE)'};position:relative;transition:all
+        .2s"><div
+        style="position:absolute;top:2px;left:${on?20:2}px;width:20px;height:20px;border-radius:10px;background:#fff;box-shadow:0
+        1px 3px rgba(0,0,0,0.2)"></div></div>`;return `<div
+        style="display:flex;justify-content:space-between;align-items:flex-start">${sq(variables.icon,variables.col,36)}${sw}</div><div
+        style="font-size:clamp(11.5px,12.5cqi,15px);font-weight:800;color:var(--al-ink,
+        #2B2A28);margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${variables.name}</div><div
+        style="font-size:12px;color:var(--al-soft,
+        #5E5850);margin-top:1px">${on?'An':variables.sub}</div>`; ]]]
+    styles:
+      card:
+        - padding: 12px 12px 12px
+      custom_fields:
+        c:
+          - container-type: inline-size
+    hold_action:
+      action: more-info
+  al_raum_info:
+    template: al_nest
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        a=entity.attributes;const
+        z=hass.states['sensor.heizung_status_'+variables.r]?.state;const
+        zt={heizt:'heizt',fenster:'Fenster offen – Ventil
+        zu',hand:'Handbetrieb',boost:'Boost',frostschutz:'Frostschutz',offline:'Thermostat
+        offline'}[z]||'ruht';const zc=z==='heizt'?'var(--al-orange,
+        #D9662B)':z==='offline'?'var(--al-rot,
+        #C4473A)':z==='fenster'?'var(--al-blau, #3D78B0)':'var(--al-muted,
+        #7A746C)';return `<div
+        style="display:flex;gap:12px;align-items:flex-start">${sq(variables.icon,a.farbe||'grey',40)}<div
+        style="min-width:0;flex:1;text-align:left"><div
+        style="font-size:16px;font-weight:800;color:var(--al-ink,
+        #2B2A28)">${variables.name}</div><div
+        style="font-size:13px;color:var(--al-soft,
+        #5E5850);margin-top:2px;white-space:normal">${(()=>{const
+        p=String(a.plan||'');const m=p.match(/bis (.+), dann (.+)$/);return
+        m?'Plan · '+m[1]+' '+m[2]:p;})()}</div><div
+        style="display:flex;align-items:center;justify-content:flex-start;width:100%;gap:4px;font-size:12px;font-weight:600;color:${zc.replace('--al-','--at-')};margin-top:4px"><ha-icon
+        icon="${z==='heizt'?'mdi:fire':z==='fenster'?'mdi:window-open-variant':'mdi:fire-off'}"
+        style="--mdc-icon-size:14px;display:flex;flex:none;width:14px;margin:0"></ha-icon>${zt}</div></div></div>`;
+        ]]]
+  al_raum_stufe:
+    template: al_stufe
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+        `<ha-icon icon="${variables.d>0?'mdi:plus':'mdi:minus'}"
+        style="--mdc-icon-size:18px;color:var(--al-ink,
+        #2B2A28);display:flex"></ha-icon>`; ]]]
+    tap_action:
+      action: perform-action
+      perform_action: climate.set_temperature
+      target:
+        entity_id: '[[[ return entity.entity_id ]]]'
+      data:
+        temperature: >-
+          [[[ const t=Number(entity.attributes.temperature||20); return
+          Math.min(30,Math.max(5,t+Number(variables.d))); ]]]
+    hold_action:
+      action: more-info
+  al_raumzeile:
+    template: al_nest
+    custom_fields:
+      pills: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        a=hass.states['sensor.alltag_raum_'+variables.r]?.attributes||{};let
+        p='';if(a.temp!==''&&a.temp!=null)p+=pill(Math.round(a.temp)+'°',a.temp_farbe||'grey');if(a.feuchte!==''&&a.feuchte!=null)p+='
+        '+pill(a.feuchte+' %',a.feuchte_farbe||'grey');return p; ]]]
+      wert: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        t=entity.attributes.temperature;return `<div
+        style="font-size:14px;font-weight:800;color:var(--al-ink,
+        #2B2A28);white-space:nowrap;padding:0 4px">${t==null?'–':num(t)+'
+        °C'}</div>`; ]]]
+    styles:
+      card:
+        - padding: 14px 0
+      grid:
+        - grid-template-areas: '"info pills pills pills" "info minus wert plus"'
+          grid-template-columns: 1fr auto auto auto
+          row-gap: 8px
+          align-items: center
+      custom_fields:
+        info:
+          - align-self: start
+            justify-self: stretch
+            min-width: '0'
+            padding-right: 8px
+        pills:
+          - justify-self: end
+            align-self: start
+        minus:
+          - justify-self: end
+            border-radius: 18px 0 0 18px
+            overflow: hidden
+        wert:
+          - background: 'var(--al-sand2, #EFE9DF)'
+            height: 36px
+            display: flex
+            align-items: center
+        plus:
+          - border-radius: 0 18px 18px 0
+            overflow: hidden
+    tap_action:
+      action: none
+    hold_action:
+      action: none
+  al_pillknopf:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        on=variables.aktiv===true;return `<div
+        style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;font-size:13px;font-weight:700;color:${on?'var(--al-card,
+        #FFFFFF)':'var(--al-ink, #2B2A28)'}"><ha-icon icon="${variables.icon}"
+        style="--mdc-icon-size:17px;display:flex;flex:none;margin:0"></ha-icon><span
+        style="white-space:nowrap">${variables.label}</span></div>`; ]]]
+    styles:
+      card:
+        - background: >-
+            [[[ return variables.aktiv===true?'var(--al-gruen,
+            #3E8E6A)':(variables.bg||'var(--al-sand2, #EFE9DF)'); ]]]
+          box-shadow: none
+          padding: 9px 14px
+          border-radius: 18px
+    hold_action:
+      action: none
+  al_rund:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        i=variables.icon;return `<div
+        style="display:flex;align-items:center;justify-content:center;width:100%;height:100%"><ha-icon
+        icon="${i}"
+        style="--mdc-icon-size:${variables.isize||20}px;color:${variables.fg||'var(--al-ink,
+        #2B2A28)'};display:flex;flex:none;margin:0"></ha-icon></div>`; ]]]
+    styles:
+      card:
+        - background: '[[[ return variables.bg||"var(--al-sand2, #EFE9DF)"; ]]]'
+          box-shadow: none
+          padding: '0'
+          border-radius: 50%
+          width: '[[[ return (variables.size||44)+"px"; ]]]'
+          height: '[[[ return (variables.size||44)+"px"; ]]]'
+    hold_action:
+      action: none
+  al_fb:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const v=variables;return `<div
+        style="display:flex;align-items:center;justify-content:${v.label&&!v.mitte?'flex-start':'center'};gap:8px;width:100%;height:100%;font-size:13.5px;font-weight:700;color:var(--al-ink,
+        #2B2A28);white-space:nowrap"><ha-icon icon="${v.icon}"
+        style="--mdc-icon-size:${v.label?18:(v.isize||22)}px;display:flex;flex:none;margin:0"></ha-icon>${v.label?`<span>${v.label}</span>`:''}</div>`;
+        ]]]
+    styles:
+      card:
+        - background: '[[[ return variables.bg||"var(--al-sand3, #EFE6DA)"; ]]]'
+          box-shadow: none
+          padding: '[[[ return variables.label?"0 10px":"0"; ]]]'
+          border-radius: '[[[ return variables.rund?"50%":"16px"; ]]]'
+          height: '[[[ return variables.rund?(variables.size||44)+"px":"46px"; ]]]'
+    tap_action:
+      action: perform-action
+      perform_action: remote.send_command
+      target:
+        entity_id: remote.wohnzimmer_sony_tv_bravia_kd_65xf9005
+      data:
+        command: '[[[ return variables.cmd ]]]'
+    hold_action:
+      action: none
+  al_quelle:
+    template: al_basis
+    entity: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        on=entity.attributes.source===variables.src;return `<span
+        style="font-size:12.5px;font-weight:700;color:${on?'var(--al-card,
+        #FFFFFF)':'var(--al-soft,
+        #5E5850)'};white-space:nowrap">${variables.src}</span>`; ]]]
+    styles:
+      card:
+        - background: >-
+            [[[ return entity.attributes.source===variables.src?'var(--al-gruen,
+            #3E8E6A)':'var(--al-sand2, #EFE9DF)'; ]]]
+          box-shadow: none
+          padding: 6px 12px
+          border-radius: 14px
+          width: auto
+    tap_action:
+      action: perform-action
+      perform_action: media_player.select_source
+      target:
+        entity_id: media_player.wohnzimmer_sony_tv_bravia_kd_65xf9005
+      data:
+        source: '[[[ return variables.src ]]]'
+    hold_action:
+      action: none
+  al_farbe:
+    template: al_basis
+    entity: light.dreamview_t1
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return '';
+        ]]]
+    styles:
+      card:
+        - background: '[[[ return variables.css ]]]'
+          box-shadow: none
+          padding: '0'
+          border-radius: 50%
+          width: 30px
+          height: 30px
+    tap_action:
+      action: perform-action
+      perform_action: light.turn_on
+      target:
+        entity_id: light.dreamview_t1
+      data:
+        rgb_color: '[[[ return variables.rgb ]]]'
+    hold_action:
+      action: none
+  al_kennzahl:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        FB={teal:'var(--at-gruen, #3E8E6A)',green:'var(--at-gruen,
+        #3E8E6A)',amber:'var(--at-amber, #C8781F)',red:'var(--at-rot,
+        #C4473A)',grey:'var(--at-muted, #7A746C)',blue:'var(--at-blau,
+        #3D78B0)'};return `<div
+        style="font-size:12.5px;font-weight:600;color:var(--al-soft,
+        #5E5850)">${variables.label}</div><div
+        style="font-size:21px;font-weight:800;color:var(--al-ink,
+        #2B2A28);margin-top:4px;white-space:nowrap">${variables.wert}</div><div
+        style="font-size:12px;font-weight:600;color:${FB[variables.farbe]||'var(--al-soft,
+        #5E5850)'};margin-top:3px;line-height:1.3">${variables.sub}</div>`; ]]]
+    styles:
+      card:
+        - padding: 14px 16px
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+  al_zelle:
+    template: al_nest
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+        `<div
+        style="display:flex;align-items:center;gap:12px;width:100%">${sq(variables.icon,variables.farbe,38)}<div
+        style="flex:1;min-width:0;text-align:left"><div
+        style="font-size:14.5px;font-weight:800;color:var(--al-ink,
+        #2B2A28)">${variables.name}</div><div
+        style="font-size:12px;color:var(--al-soft,
+        #5E5850);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${variables.sub}</div></div></div>`;
+        ]]]
+    styles:
+      card:
+        - padding: 6px 0
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+  al_teil:
+    template: al_nest
+    entity: sensor.alltag_saugroboter
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        t=(entity.attributes.teile||[])[variables.i]||{};const
+        c={rot:'var(--al-rot, #C4473A)',amber:'var(--al-amber,
+        #C8781F)'}[t.stufe]||'var(--al-gruen, #3E8E6A)';return `<div
+        style="text-align:left;width:100%"><div
+        style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:800;color:var(--al-ink,
+        #2B2A28);white-space:nowrap"><span
+        style="width:7px;height:7px;border-radius:4px;background:${c};flex:none"></span>${t.name||''}</div><div
+        style="font-size:11.5px;font-weight:700;color:${c};margin-top:3px;white-space:nowrap">${t.text||''}</div></div>`;
+        ]]]
+    tap_action:
+      action: none
+  al_aminus:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+        `<ha-icon icon="mdi:minus"
+        style="--mdc-icon-size:16px;color:var(--al-ink,
+        #2B2A28);display:flex;flex:none;margin:0"></ha-icon>`; ]]]
+    styles:
+      card:
+        - background: 'var(--al-sand2, #EFE9DF)'
+          box-shadow: none
+          padding: '0'
+          border-radius: '0'
+          height: 32px
+          width: 34px
+          display: flex
+          align-items: center
+          justify-content: center
+    tap_action:
+      action: perform-action
+      perform_action: input_number.decrement
+      target:
+        entity_id: '[[[ return entity.entity_id ]]]'
+    hold_action:
+      action: none
+  al_aplus:
+    template: al_aminus
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;return
+        `<ha-icon icon="mdi:plus"
+        style="--mdc-icon-size:16px;color:var(--al-ink,
+        #2B2A28);display:flex;flex:none;margin:0"></ha-icon>`; ]]]
+    tap_action:
+      action: perform-action
+      perform_action: input_number.increment
+      target:
+        entity_id: '[[[ return entity.entity_id ]]]'
+  al_pk:
+    template: al_leer
+    custom_fields:
+      c: >-
+        [[[ return `<div
+        style="display:flex;align-items:center;gap:7px"><ha-icon
+        icon="${variables.icon}"
+        style="--mdc-icon-size:17px;color:var(--al-soft,
+        #5E5850);display:flex;flex:none;width:17px;margin:0"></ha-icon><span
+        style="flex:1;text-align:left;font-size:14.5px;font-weight:800;color:var(--al-ink,
+        #2B2A28)">${variables.titel}</span>${variables.rechts?`<span
+        style="font-size:12.5px;font-weight:600;color:var(--al-muted,
+        #7A746C);white-space:nowrap">${variables.rechts}</span>`:''}</div>`; ]]]
+    styles:
+      card:
+        - padding: 10px 4px 0
+    tap_action:
+      action: none
+    hold_action:
+      action: none
+  al_pz:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        v=variables;const t=v.typ||'wert';const
+        on=entity&&['on','open','cleaning'].includes(entity.state);const
+        ic=v.icon?sq(v.icon,(t==='toggle'&&!on&&v.grau)?'grey':(v.col||'grey'),v.gr||34):'';const
+        sub=v.sub?`<div style="font-size:12px;color:var(--al-muted,
+        #7A746C);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${v.sub}</div>`:'';const
+        ch=`<ha-icon icon="mdi:chevron-right"
+        style="--mdc-icon-size:18px;color:var(--al-muted,
+        #7A746C);display:flex;flex:none;width:18px;margin:0"></ha-icon>`;let
+        r='';if(t==='toggle'){const tc=v.ton||'var(--al-gruen, #3E8E6A)';r=`<div
+        style="width:42px;height:24px;border-radius:12px;background:${on?tc:'var(--al-off,
+        #E2DACE)'};position:relative;flex:none"><div
+        style="position:absolute;top:2px;left:${on?20:2}px;width:20px;height:20px;border-radius:10px;background:#fff;box-shadow:0
+        1px 3px rgba(0,0,0,0.2)"></div></div>`;}else if(t==='mehr'){r=`<span
+        style="display:inline-flex;align-items:center;gap:2px;font-size:13px;color:var(--al-soft,
+        #5E5850);white-space:nowrap">${v.wert??''}${ch}</span>`;}else
+        if(t==='zeit'){r=`<span
+        style="font-size:14px;font-weight:700;color:var(--al-ink,
+        #2B2A28);white-space:nowrap">${String(entity?.state||'').slice(0,5)}</span>`;}else
+        if(t==='wert'){r=`<span
+        style="font-size:13px;font-weight:700;color:var(--al-ink,
+        #2B2A28);white-space:nowrap">${v.wert??''}</span>`;}return `<div
+        style="display:flex;align-items:center;gap:12px;width:100%">${ic}<div
+        style="flex:1;min-width:0;text-align:left"><div
+        style="font-size:14px;font-weight:700;color:var(--al-ink,
+        #2B2A28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${v.label}</div>${sub}</div>${r}</div>`;
+        ]]]
+    styles:
+      card:
+        - padding: 10px 12px
+          border-radius: 16px
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+  al_pzm:
+    template: al_pz
+    styles:
+      card:
+        - padding: 8px 12px
+          border-radius: 14px
+  al_pwarn:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ return `<div
+        style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:var(--at-rot,
+        #C4473A)"><ha-icon icon="mdi:alert-circle-outline"
+        style="--mdc-icon-size:18px;display:flex;flex:none;width:18px;margin:0"></ha-icon><span
+        style="flex:1;text-align:left">${variables.label}</span></div>`; ]]]
+    styles:
+      card:
+        - background: 'var(--al-rot-hell, #F8E1DD)'
+          box-shadow: none
+          padding: 11px 14px
+          border-radius: 16px
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+  al_ptmp:
+    template: al_aminus
+    custom_fields:
+      c: >-
+        [[[ return `<ha-icon icon="${variables.d>0?'mdi:plus':'mdi:minus'}"
+        style="--mdc-icon-size:16px;color:var(--al-ink,
+        #2B2A28);display:flex;flex:none;margin:0"></ha-icon>`; ]]]
+    tap_action:
+      action: perform-action
+      perform_action: climate.set_temperature
+      target:
+        entity_id: '[[[ return entity.entity_id ]]]'
+      data:
+        temperature: >-
+          [[[ const t=Number(entity.attributes.temperature||20); return
+          Math.min(30,Math.max(5,t+Number(variables.d))); ]]]
+  al_pst:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const {F,fc,sq,pill,num,chev,row,tile,head}=variables.lib;const
+        v=variables;const ic=v.icon?sq(v.icon,v.col||'grey',34):'';const
+        sub=v.sub?`<div style="font-size:12px;color:var(--al-muted,
+        #7A746C);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${v.sub}</div>`:'';return
+        `<div style="display:flex;align-items:center;gap:12px">${ic}<div
+        style="flex:1;min-width:0;text-align:left"><div
+        style="font-size:14px;font-weight:700;color:var(--al-ink,
+        #2B2A28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${v.label}</div>${sub}</div></div>`;
+        ]]]
+      wert: >-
+        [[[ const
+        v=Number(variables.attr?entity.attributes[variables.attr]:entity.state);const
+        u=variables.einheit??(entity.attributes.unit_of_measurement||'');const
+        t=isNaN(v)?'–':v.toLocaleString('de-AT',{minimumFractionDigits:variables.dec??0,maximumFractionDigits:variables.dec??1});return
+        `<div style="font-size:13.5px;font-weight:800;color:var(--al-ink,
+        #2B2A28);white-space:nowrap;padding:0
+        4px;min-width:58px;text-align:center">${t}${u?' '+u:''}</div>`; ]]]
+      minus:
+        card:
+          type: custom:button-card
+          template: al_ptmp
+          entity: '[[[ return entity.entity_id ]]]'
+          variables:
+            d: -0.5
+      plus:
+        card:
+          type: custom:button-card
+          template: al_ptmp
+          entity: '[[[ return entity.entity_id ]]]'
+          variables:
+            d: 0.5
+    styles:
+      grid:
+        - grid-template-areas: '"c minus wert plus"'
+          grid-template-columns: 1fr auto auto auto
+          align-items: center
+      custom_fields:
+        c:
+          - justify-self: stretch
+        minus:
+          - border-radius: 16px 0 0 16px
+            overflow: hidden
+        wert:
+          - background: 'var(--al-sand2, #EFE9DF)'
+            height: 32px
+            display: flex
+            align-items: center
+        plus:
+          - border-radius: 0 16px 16px 0
+            overflow: hidden
+      card:
+        - padding: 9px 12px
+          border-radius: 16px
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+  al_phalb:
+    template: al_pst
+    custom_fields:
+      c: >-
+        [[[ return `<div
+        style="font-size:12.5px;font-weight:700;color:var(--al-soft,
+        #5E5850);text-align:left">${variables.label}</div>`; ]]]
+      minus:
+        card:
+          type: custom:button-card
+          template: al_aminus
+          entity: '[[[ return entity.entity_id ]]]'
+      plus:
+        card:
+          type: custom:button-card
+          template: al_aplus
+          entity: '[[[ return entity.entity_id ]]]'
+    styles:
+      card:
+        - padding: 10px 12px
+          border-radius: 16px
+      grid:
+        - grid-template-areas: '"c c c" "minus wert plus"'
+          grid-template-columns: auto 1fr auto
+          row-gap: 8px
+          align-items: center
+      custom_fields:
+        c:
+          - justify-self: stretch
+        minus:
+          - border-radius: 16px 0 0 16px
+            overflow: hidden
+        wert:
+          - background: 'var(--al-sand2, #EFE9DF)'
+            height: 32px
+            display: flex
+            align-items: center
+            justify-content: center
+            justify-self: stretch
+        plus:
+          - border-radius: 0 16px 16px 0
+            overflow: hidden
+    tap_action:
+      action: none
+    hold_action:
+      action: more-info
+  al_pstufe:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const
+        M={komfort:['Komfort','amber','#C8781F'],frostschutz:['Frost','blau','#3D78B0'],boost:['Boost','rot','#C4473A']}[variables.stufe];return
+        `<div
+        style="text-align:center;font-size:13.5px;font-weight:800;color:var(--at-${M[1]},
+        ${M[2]})">${M[0]}</div>`; ]]]
+    styles:
+      card:
+        - background: >-
+            [[[ return ({komfort:'var(--al-amber-hell,
+            #FBEFD9)',frostschutz:'var(--al-blau-hell,
+            #E1EEF7)',boost:'var(--al-rot-hell, #F8E1DD)'})[variables.stufe];
+            ]]]
+          box-shadow: none
+          padding: 11px 6px
+          border-radius: 16px
+    hold_action:
+      action: none
+    tap_action:
+      action: perform-action
+      perform_action: script.heizung_raum_stufe
+      data:
+        raum: '[[[ return variables.raum ]]]'
+        stufe: '[[[ return variables.stufe ]]]'
+  al_pknopf:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ return `<div
+        style="display:flex;flex-direction:column;align-items:center;gap:4px"><ha-icon
+        icon="${variables.icon}"
+        style="--mdc-icon-size:22px;color:var(--al-lila,
+        #6B5BA8);display:flex;margin:0"></ha-icon><span
+        style="font-size:12px;font-weight:700;color:var(--al-ink,
+        #2B2A28);white-space:nowrap">${variables.label}</span></div>`; ]]]
+    styles:
+      card:
+        - padding: 10px 4px
+          border-radius: 16px
+    hold_action:
+      action: none
+  al_pchip:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ return `<div
+        style="text-align:center;font-size:13px;font-weight:700;color:var(--al-ink,
+        #2B2A28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${variables.label}</div>`;
+        ]]]
+    styles:
+      card:
+        - background: 'var(--al-sand2, #EFE9DF)'
+          box-shadow: none
+          padding: 10px 6px
+          border-radius: 14px
+    hold_action:
+      action: none
+  al_pteil:
+    template: al_teil
+    styles:
+      card:
+        - background: 'var(--al-card, #FFFFFF)'
+          box-shadow: 0 2px 10px var(--al-schatten, rgba(90, 74, 53, 0.08))
+          padding: 10px 12px
+          border-radius: 14px
+  al_pbat:
+    template: al_basis
+    custom_fields:
+      c: >-
+        [[[ const
+        l=(hass.states['sensor.alltag_batterien_liste']?.attributes?.alle||[]).find(x=>x.e===entity.entity_id)||{};return
+        `<div style="text-align:left"><div
+        style="font-size:13px;font-weight:800;color:var(--al-ink,
+        #2B2A28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${l.name||entity.attributes.friendly_name}</div><div
+        style="font-size:11.5px;color:var(--al-soft,
+        #5E5850);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${l.text||entity.state+'
+        %'}</div></div>`; ]]]
+    styles:
+      card:
+        - padding: 10px 12px
+          border-radius: 14px
+          background: >-
+            [[[ const
+            l=(hass.states['sensor.alltag_batterien_liste']?.attributes?.alle||[]).find(x=>x.e===entity.entity_id)||{};const
+            p=Math.max(0,Math.min(100,Number(l.p??entity.state)||0));const
+            g=Number(hass.states['input_number.akku_grenze']?.state||20);const
+            c=p<g?'var(--al-rot-hell, rgb(248,225,221))':'var(--al-gruen-hell,
+            rgb(223,241,233))';return `linear-gradient(90deg, ${c} ${p}%,
+            var(--al-card, #FFFFFF) ${p}%)`; ]]]
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+  al_pbilanz:
+    template: al_basis
+    entity: sensor.strom_grundlast_bilanz
+    custom_fields:
+      c: >-
+        [[[ const a=entity.attributes;const
+        g=(a.geraete||[]).filter(x=>x.w>0);const
+        m=Math.max(1,...g.map(x=>x.w));const rows=g.map(x=>`<div
+        style="display:flex;align-items:center;gap:8px;padding:5px 0"><span
+        style="flex:0 0
+        38%;text-align:left;font-size:12.5px;font-weight:700;color:var(--al-ink,
+        #2B2A28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.name}</span><span
+        style="flex:0 0 62px;font-size:11px;color:var(--al-muted,
+        #7A746C)">${x.art==='gemessen'?'gemessen':'geschätzt'}</span><span
+        style="flex:1;height:7px;border-radius:4px;background:var(--al-sand2,
+        #EFE9DF);overflow:hidden"><span
+        style="display:block;height:7px;width:${Math.round(x.w/m*100)}%;background:${x.art==='gemessen'?'var(--al-gruen,
+        #3E8E6A)':'var(--al-muted2, #B9AFA2)'}"></span></span><span
+        style="flex:0 0
+        42px;text-align:right;font-size:12.5px;font-weight:800;color:var(--al-ink,
+        #2B2A28)">${Math.round(x.w)} W</span></div>`).join('');return `<div
+        style="font-size:12.5px;color:var(--al-soft,
+        #5E5850);text-align:left;margin-bottom:6px">Nacht ${a.nacht||''} ·
+        gesamt ${a.grundlast_w??'–'} W · gemessen ${a.gemessen_w??'–'} W ·
+        geschätzt ${a.geschaetzt_w??'–'} W · unbekannt ${a.unbekannt_w??'–'}
+        W</div>${rows}`; ]]]
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+  al_paket:
+    template: al_basis
+    variables:
+      pk: >-
+        [[[ const P={"dhl":"M4.22 10.303l-.767 1.043h4.18c.21 0
+        .208.078.105.218-.105.142-.28.39-.386.534-.054.073-.154.207.171.207h1.71l.505-.69c.314-.426.028-1.312-1.095-1.312H4.22zM11.424
+        10.303l-1.475 2.002h5.39l1.473-2.002H14.61l-.843
+        1.146h-.985l.846-1.146h-2.203zM17.529 10.303l-1.474
+        2.002h2.334l1.472-2.002H17.53zM4.684 11.603l-1.54 2.094h3.754c1.24 0
+        1.932-.844 2.145-1.136h-2.56c-.326
+        0-.226-.133-.172-.207.107-.143.283-.388.388-.53.104-.14.107-.22-.105-.22h-1.91zM9.762
+        12.562l-.836 1.136h2.203l.836-1.136H9.762zM12.947 12.562l-.836
+        1.136h2.203l.836-1.136h-2.203zM15.865
+        12.562s-.159.22-.238.326c-.276.374-.033.81.87.81h3.538l.834-1.136h-5.004z","dpd":"M16.01
+        10.71a.364.364 0 01-.343-.006l-.558-.331a.43.43 0
+        01-.182-.312l-.014-.65a.363.363 0
+        01.165-.3l6.7-3.902L12.377.085A.799.799 0 0012 0a.798.798 0
+        00-.377.085l-9.4 5.124 10.53 6.13c.098.054.172.181.172.295v8.944c0
+        .112-.08.241-.178.294l-.567.315c-.171.062-.256.043-.361
+        0l-.569-.315a.362.362 0 01-.175-.294v-7.973a.223.223 0
+        00-.095-.156L1.702 7.048v10.579c0 .236.167.528.371.648l9.556
+        5.636c.102.06.237.09.371.089a.745.745 0 00.371-.09l9.557-5.635a.835.835
+        0 00.37-.648V7.047Z","amazon":"M.045 18.02c.072-.116.187-.124.348-.022
+        3.636 2.11 7.594 3.166 11.87 3.166 2.852 0 5.668-.533
+        8.447-1.595l.315-.14c.138-.06.234-.1.293-.13.226-.088.39-.046.525.13.12.174.09.336-.12.48-.256.19-.6.41-1.006.654-1.244.743-2.64
+        1.316-4.185 1.726a17.617 17.617 0 01-10.951-.577 17.88 17.88 0
+        01-5.43-3.35c-.1-.074-.151-.15-.151-.22
+        0-.047.021-.09.051-.13zm6.565-6.218c0-1.005.247-1.863.743-2.577.495-.71
+        1.17-1.25 2.04-1.615.796-.335 1.756-.575 2.912-.72.39-.046 1.033-.103
+        1.92-.174v-.37c0-.93-.105-1.558-.3-1.875-.302-.43-.78-.65-1.44-.65h-.182c-.48.046-.896.196-1.246.46-.35.27-.575.63-.675
+        1.096-.06.3-.206.465-.435.51l-2.52-.315c-.248-.06-.372-.18-.372-.39
+        0-.046.007-.09.022-.15.247-1.29.855-2.25 1.82-2.88.976-.616 2.1-.975
+        3.39-1.05h.54c1.65 0 2.957.434 3.888
+        1.29.135.15.27.3.405.48.12.165.224.314.283.45.075.134.15.33.195.57.06.254.105.42.135.51.03.104.062.3.076.615.01.313.02.493.02.553v5.28c0
+        .376.06.72.165
+        1.036.105.313.21.54.315.674l.51.674c.09.136.136.256.136.36 0
+        .12-.06.226-.18.314-1.2 1.05-1.86 1.62-1.963
+        1.71-.165.135-.375.15-.63.045a6.062 6.062 0 01-.526-.496l-.31-.347a9.391
+        9.391 0 01-.317-.42l-.3-.435c-.81.886-1.603 1.44-2.4
+        1.665-.494.15-1.093.227-1.83.227-1.11
+        0-2.04-.343-2.76-1.034-.72-.69-1.08-1.665-1.08-2.94l-.05-.076zm3.753-.438c0
+        .566.14 1.02.425 1.364.285.34.675.512 1.155.512.045 0
+        .106-.007.195-.02.09-.016.134-.023.166-.023.614-.16 1.08-.553
+        1.424-1.178.165-.28.285-.58.36-.91.09-.32.12-.59.135-.8.015-.195.015-.54.015-1.005v-.54c-.84
+        0-1.484.06-1.92.18-1.275.36-1.92 1.17-1.92 2.43l-.035-.02zm9.162
+        7.027c.03-.06.075-.11.132-.17.362-.243.714-.41 1.05-.5a8.094 8.094 0
+        011.612-.24c.14-.012.28 0 .41.03.65.06 1.05.168
+        1.172.33.063.09.099.228.099.39v.15c0 .51-.149 1.11-.424 1.8-.278.69-.664
+        1.248-1.156 1.68-.073.06-.14.09-.197.09-.03 0-.06
+        0-.09-.012-.09-.044-.107-.12-.064-.24.54-1.26.806-2.143.806-2.64
+        0-.15-.03-.27-.087-.344-.145-.166-.55-.257-1.224-.257-.243
+        0-.533.016-.87.046-.363.045-.7.09-1 .135-.09
+        0-.148-.014-.18-.044-.03-.03-.036-.047-.02-.077
+        0-.017.006-.03.02-.063v-.06z","ups":"M11.668
+        14.544l-.028-5.226c.138-.055.387-.111.608-.111.995 0 1.41.774 1.41 2.682
+        0 1.853-.47 2.765-1.438 2.765-.22 0-.441-.055-.552-.11zM3.124
+        7.438c4.203-3.843 9.29-4.866 14.018-4.866 1.3 0 2.544.083
+        3.76.194h-.028v11.253c0 2.184-.774 3.926-2.295 5.171-1.355 1.134-5.447
+        2.959-6.581
+        3.456-1.161-.525-5.253-2.378-6.581-3.456-1.493-1.244-2.295-3.014-2.295-5.171V7.438zm12.664
+        2.599c.028.912.276 1.576 1.687 2.406.747.442 1.051.747 1.051 1.272 0
+        .581-.387.94-1.023.94-.553 0-1.189-.304-1.631-.691v1.576c.553.304
+        1.217.525 1.88.525 1.687 0 2.433-1.189
+        2.461-2.267.028-.995-.249-1.742-1.659-2.571-.608-.387-1.134-.636-1.106-1.244
+        0-.581.525-.802.995-.802.581 0 1.161.332
+        1.521.691V8.378c-.304-.221-.94-.581-1.88-.553-1.135.028-2.296.829-2.296
+        2.212zm-5.834 9.484h1.714l-.028-3.594c.166.028.415.083.774.083 1.908 0
+        2.986-1.687 2.986-4.175 0-2.461-1.106-4.009-3.152-4.009-.94
+        0-1.687.221-2.295.608v11.087zm-5.945-6.166c0 1.797.829 2.71 2.516 2.71
+        1.051 0 1.908-.249
+        2.571-.691V7.991H7.41v6.387c-.194.138-.47.221-.802.221-.774
+        0-.885-.719-.885-1.189V7.991H4.009v5.364zM22.12 2.295v11.723c0 2.516-.94
+        4.645-2.765 6.111-1.549 1.3-6.332 3.429-7.355
+        3.871-1.023-.442-5.806-2.571-7.355-3.843-1.797-1.465-2.765-3.594-2.765-6.111V2.295C4.756.747
+        8.074 0 12 0s7.244.747 10.12 2.295z"};const
+        L={amazon:['#232F3E','#FF9900','p'],dpd:['#DC0032','#FFFFFF','p'],ups:['#351C15','#FFB500','p'],dhl:['#FFCC00','#D40511','dhl'],post_at:['#FFDC00','#1A1A1A','t','post',10.5],gls:['#FFD100','#061AB1','t','GLS',10.5],hermes:['#0091CD','#FFFFFF','t','H',15],hes:['#0091CD','#FFFFFF','t','HES',10],fedex:['#4D148C','#FFFFFF','t','FedEx',8.5],ebay:['#FFFFFF','#E53238','t','ebay',10.5],aliexpress:['#E43225','#FFFFFF','t','Ali',10.5]};const
+        logo=(k,s=38)=>{const l=L[k];const r=Math.round(s*0.3);if(!l)return
+        `<div
+        style="width:${s}px;height:${s}px;min-width:${s}px;border-radius:${r}px;background:var(--al-sand,
+        #F1ECE4);display:flex;align-items:center;justify-content:center"><ha-icon
+        icon="mdi:package-variant-closed"
+        style="--mdc-icon-size:${Math.round(s*0.55)}px;color:var(--al-muted,
+        #7A746C);display:flex"></ha-icon></div>`;const
+        box=`width:${s}px;height:${s}px;min-width:${s}px;border-radius:${r}px;background:${l[0]};display:flex;align-items:center;justify-content:center;box-shadow:inset
+        0 0 0 1px rgba(0,0,0,.06)`;let inner;if(l[2]==='p'){const
+        z=Math.round(s*0.6);inner=`<svg viewBox="0 0 24 24" width="${z}"
+        height="${z}"><path fill="${l[1]}" d="${P[k]}"/></svg>`;}else
+        if(l[2]==='dhl'){const w=Math.round(s*0.86);inner=`<svg viewBox="2.6 9.8
+        18.8 4.4" width="${w}" height="${Math.round(w*4.4/18.8)}"><path
+        fill="${l[1]}" d="${P.dhl}"/></svg>`;}else{inner=`<span
+        style="color:${l[1]};font-weight:800;font-size:${Math.round(l[4]*s/38)}px;letter-spacing:-.2px;font-family:Arial,Helvetica,sans-serif">${l[3]}</span>`;}return
+        `<div style="${box}">${inner}</div>`;};const
+        STOP=/^(\d+[x×]?|\d+er|stück|stk|pack|set|x|und|für|mit|zum|zur|von|the|for|with|and)$/i;const
+        kurz=(n,w=3)=>{if(!n)return '';let
+        t=String(n).replace(/\s*\(\+\d+\)$/,'').replace(/…$/,'').replace(/^by
+        Amazon\s+/i,'');t=t.split(/\s[-–|]\s|,|:|\(/)[0].replace(/(\S+)-\s+und\s+(\S+)/,'$2').trim();const
+        seen=new Set();const ws=t.split(/\s+/).filter(x=>{const
+        q=x.toLowerCase().replace(/[.,;]/g,'');if(!q||STOP.test(q)||seen.has(q))return
+        false;seen.add(q);return true;});return ws.slice(0,w).join(' ');};const
+        CN={dpd:'DPD',post_at:'Post',gls:'GLS',dhl:'DHL',ups:'UPS',hermes:'Hermes',hes:'Hermes',amazon:'Amazon',fedex:'FedEx'};const
+        wer=a=>a.tracking_carrier||a.carrier;const
+        esc=x=>String(x??'').replace(/[<>&]/g,'');const tag=d=>{if(!d)return
+        '';const x=new Date(String(d).slice(0,10)+'T12:00:00'),h=new
+        Date();h.setHours(12,0,0,0);const df=Math.round((x-h)/864e5);return
+        df===0?'heute':df===1?'morgen':df<0?'':x.toLocaleDateString('de-AT',{weekday:'short',day:'numeric',month:'numeric'});};const
+        uhr=d=>new
+        Date(d).toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'});return
+        {logo,kurz,CN,wer,esc,tag,uhr}; ]]]
+    custom_fields:
+      c: >-
+        [[[ const {fc}=variables.lib;const
+        {logo,kurz,CN,wer,esc,tag,uhr}=variables.pk;const
+        a=entity.attributes,s=entity.state;const k=wer(a);const
+        name=kurz(a.name)||((CN[k]||'')+'-Paket').replace(/^-/,'');const
+        more=Number.isInteger(a.more_items)&&a.more_items>0?` <span
+        style="font-weight:600;color:var(--al-muted,
+        #7A746C)">+${a.more_items}</span>`:'';const
+        fen=a.eta_from&&a.eta_to?uhr(a.eta_from)+'–'+uhr(a.eta_to):'';const
+        t=tag(a.eta_date);let
+        w,c,rest;if(s==='out_for_delivery'){w='Heute';c='amber';rest=fen;}else
+        if(s==='awaiting_pickup'){w='Abholen';c='purple';rest=[a.pickup_point,a.pickup_until?'bis
+        '+tag(a.pickup_until):''].filter(Boolean).join(' · ');}else
+        if(s==='in_transit'||s==='at_delivery_depot'){w=t==='heute'?'Heute':t==='morgen'?'Morgen':'Unterwegs';c=t==='heute'?'amber':'teal';rest=(t&&t!=='heute'&&t!=='morgen')?t:fen;}else
+        if(s==='pre_transit'){w='Angekündigt';c='grey';rest=t;}else
+        if(s==='exception'){w='Problem';c='red';rest=a.status_text;}else
+        if(s==='delivered'){w='Zugestellt';c='green';rest=a.delivered_at?uhr(a.delivered_at):'';}else{w=a.status_text||'Offen';c='grey';rest='';}return
+        `<div
+        style="display:flex;align-items:center;gap:12px;min-width:0">${logo(k,38)}<div
+        style="flex:1;min-width:0"><div
+        style="font-size:14.5px;font-weight:800;color:var(--al-ink,
+        #2B2A28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(name)}${more}</div><div
+        style="font-size:12.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--al-soft,
+        #5E5850)"><span
+        style="font-weight:700;color:${fc(c)[2]}">${esc(w)}</span>${rest?' ·
+        '+esc(rest):''}</div></div></div>`; ]]]
+    styles:
+      card:
+        - padding: 11px 14px
+      custom_fields:
+        c:
+          - min-width: '0'
+          - overflow: hidden
+      grid:
+        - grid-template-columns: minmax(0,1fr)
+    tap_action:
+      action: more-info
+    hold_action:
+      action: url
+      url_path: '[[[ return entity.attributes.tracking_url || '''' ]]]'
+apexcharts_card_templates:
+  al:
+    locale: de
+    hours_12: false
+    header:
+      show: false
+    apex_config:
+      chart:
+        background: transparent
+        fontFamily: inherit
+        toolbar:
+          show: false
+        zoom:
+          enabled: false
+      grid:
+        strokeDashArray: 4
+      legend:
+        show: true
+      xaxis:
+        axisBorder:
+          show: false
+        axisTicks:
+          show: false

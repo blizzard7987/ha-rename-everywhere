@@ -1,20 +1,19 @@
-"""Run the engine over a real configuration kept outside the repository.
+"""Run the engine over a real configuration.
 
-Set ``RENAME_EVERYWHERE_CORPUS`` to a folder holding a Home Assistant configuration
-plus an ``entitaeten.md`` entity list (``entity_id | name | area`` per line).
-Without it these tests are skipped.
+By default this uses the excerpts in ``tests/fixtures/config``: parts of a real
+configuration with names of people, places, network devices and coordinates replaced.
+Set ``RENAME_EVERYWHERE_CORPUS`` to a folder holding a whole configuration plus an
+``entitaeten.md`` entity list (``entity_id | name | area`` per line) to run it there.
 """
 
 import os
 import pathlib
 import re
 
-import pytest
-
 from custom_components.rename_everywhere.engine import Confidence, apply_findings, scan_text
 
-CORPUS = os.environ.get("RENAME_EVERYWHERE_CORPUS")
-pytestmark = pytest.mark.skipif(not CORPUS, reason="no local corpus configured")
+FIXTURES = pathlib.Path(__file__).parent.parent / "fixtures" / "config"
+CORPUS = os.environ.get("RENAME_EVERYWHERE_CORPUS") or str(FIXTURES)
 
 
 def _files() -> dict[pathlib.Path, str]:

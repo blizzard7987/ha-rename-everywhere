@@ -1,0 +1,920 @@
+# =============================================================================
+#  Heizungssteuerung  -  Nachbau der Tado-Logik
+#  Ablage:  config/packages/heizung.yaml
+#  Voraussetzung in configuration.yaml:
+#      homeassistant:
+#        packages: !include_dir_named packages
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1) Schalter und Sollwerte
+# -----------------------------------------------------------------------------
+input_boolean:
+  # Bewusst negativ benannt: ein frisch angelegter input_boolean startet auf "off",
+  # und "off" muss "heizen" bedeuten. Mit umgekehrter Logik stuende die Heizung nach
+  # dem Anlegen still. Kein "initial:" setzen - das wuerde den Wert bei jedem
+  # Neustart ueberschreiben und die Saisoneinstellung verwerfen.
+  heizung_saison_aus:
+    name: Heizung Sommerpause
+    icon: mdi:sun-thermometer-outline
+
+  heizung_urlaub:
+    name: Heizung Urlaubsmodus
+    icon: mdi:bag-suitcase
+
+  heizung_fenster_wohnzimmer:
+    name: Fenster offen Wohnzimmer
+    icon: mdi:window-open-variant
+
+  heizung_fenster_schlafzimmer:
+    name: Fenster offen Schlafzimmer
+    icon: mdi:window-open-variant
+
+# Handbetrieb: bis zu diesem Zeitpunkt laesst der Zeitplan den Raum in Ruhe.
+# Je Raum eigener Helfer, damit eine Handaenderung im Bad nicht auch das
+# Wohnzimmer vom Zeitplan abkoppelt. Ein Zeitpunkt in der Vergangenheit
+# bedeutet "kein Handbetrieb" - so starten die Helfer auch nach dem Anlegen.
+input_datetime:
+  heizung_manuell_wohnzimmer:
+    name: Handbetrieb Wohnzimmer bis
+    has_date: true
+    has_time: true
+    icon: mdi:hand-back-right-outline
+
+  heizung_manuell_schlafzimmer:
+    name: Handbetrieb Schlafzimmer bis
+    has_date: true
+    has_time: true
+    icon: mdi:hand-back-right-outline
+
+  heizung_manuell_kinderzimmer:
+    name: Handbetrieb Kinderzimmer bis
+    has_date: true
+    has_time: true
+    icon: mdi:hand-back-right-outline
+
+  heizung_manuell_badezimmer:
+    name: Handbetrieb Badezimmer bis
+    has_date: true
+    has_time: true
+    icon: mdi:hand-back-right-outline
+
+  heizung_manuell_vorzimmer:
+    name: Handbetrieb Vorzimmer bis
+    has_date: true
+    has_time: true
+    icon: mdi:hand-back-right-outline
+
+input_number:
+  heizung_abwesend_temperatur:
+    name: Temperatur bei Abwesenheit
+    min: 5
+    max: 22
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:home-export-outline
+
+  heizung_vorheizen_distanz:
+    name: Vorheizen ab Entfernung
+    min: 200
+    max: 30000
+    step: 100
+    mode: box
+    unit_of_measurement: m
+    icon: mdi:map-marker-distance
+
+  # Grenzen fuer den Saisonvorschlag im Systemcheck. Zwei Werte, damit zwischen
+  # ihnen ein Totband liegt und der Vorschlag nicht taeglich wechselt.
+  heizung_saison_grenze_aus:
+    name: Heizsaison beenden ab
+    min: 12
+    max: 26
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:weather-sunny
+
+  heizung_saison_grenze_ein:
+    name: Heizsaison starten unter
+    min: 5
+    max: 20
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:weather-snowy
+
+  heizung_manuell_dauer:
+    name: Handbetrieb haelt an
+    min: 0.5
+    max: 12
+    step: 0.5
+    mode: box
+    unit_of_measurement: h
+    icon: mdi:hand-back-right-outline
+
+# -----------------------------------------------------------------------------
+# 2) Zeitplaene  -  entsprechen den Tado-Heizplaenen
+#    "on"  = Komforttemperatur, "off" = Absenktemperatur
+# -----------------------------------------------------------------------------
+schedule:
+  heizung_wohnzimmer:
+    name: Zeitplan Wohnzimmer
+    icon: mdi:sofa
+  # Werktags ohne Vormittagsabsenkung (seit 23.10.2026).
+  # Start 30 min vor Nutzung als Aufheizvorlauf.
+    monday: &wz_werktag
+      - from: "05:30:00"
+        to: "22:30:00"
+    tuesday: *wz_werktag
+    wednesday: *wz_werktag
+    thursday: *wz_werktag
+    friday:
+      - from: "05:30:00"
+        to: "23:30:00"
+    saturday:
+      - from: "07:30:00"
+        to: "23:30:00"
+    sunday:
+      - from: "07:30:00"
+        to: "22:30:00"
+
+  heizung_schlafzimmer:
+    name: Zeitplan Schlafzimmer
+    icon: mdi:bed
+    monday: &sz_alle
+      - from: "18:30:00"
+        to: "23:59:00"
+      - from: "00:00:00"
+        to: "08:00:00"
+    tuesday: *sz_alle
+    wednesday: *sz_alle
+    thursday: *sz_alle
+    friday: *sz_alle
+    saturday:
+      - from: "18:30:00"
+        to: "23:59:00"
+      - from: "00:00:00"
+        to: "09:30:00"
+    sunday:
+      - from: "18:30:00"
+        to: "23:59:00"
+      - from: "00:00:00"
+        to: "09:30:00"
+
+  heizung_kinderzimmer:
+    name: Zeitplan Kinderzimmer
+    icon: mdi:teddy-bear
+    monday: &kz_werktag
+      - from: "05:45:00"
+        to: "08:30:00"
+      - from: "14:30:00"
+        to: "20:30:00"
+    tuesday: *kz_werktag
+    wednesday: *kz_werktag
+    thursday: *kz_werktag
+    friday: *kz_werktag
+    saturday: &kz_wochenende
+      - from: "07:00:00"
+        to: "20:30:00"
+    sunday: *kz_wochenende
+
+  heizung_badezimmer:
+    name: Zeitplan Badezimmer
+    icon: mdi:shower
+  # 4 K Hub (18 -> 22 Grad), daher 30 min Vorlauf.
+    monday: &bz_werktag
+      - from: "05:15:00"
+        to: "08:30:00"
+      - from: "17:30:00"
+        to: "21:30:00"
+    tuesday: *bz_werktag
+    wednesday: *bz_werktag
+    thursday: *bz_werktag
+    friday: *bz_werktag
+    saturday: &bz_wochenende
+      - from: "07:00:00"
+        to: "10:00:00"
+      - from: "17:30:00"
+        to: "21:30:00"
+    sunday: *bz_wochenende
+
+  heizung_vorzimmer:
+    name: Zeitplan Vorzimmer
+    icon: mdi:door
+    monday: &vz_werktag
+      - from: "06:00:00"
+        to: "08:30:00"
+      - from: "16:00:00"
+        to: "22:00:00"
+    tuesday: *vz_werktag
+    wednesday: *vz_werktag
+    thursday: *vz_werktag
+    friday: *vz_werktag
+    saturday: &vz_wochenende
+      - from: "08:00:00"
+        to: "22:00:00"
+    sunday: *vz_wochenende
+
+# -----------------------------------------------------------------------------
+# 3) Zentrale Logik
+#    Ein einziges Skript entscheidet fuer jeden Raum, welche Temperatur gilt.
+#    Rangfolge:  Heizsaison aus  >  Urlaub  >  Fenster offen  >  Abwesenheit
+#               >  Handbetrieb  >  Zeitplan
+#
+#    Handbetrieb steht unter Abwesenheit: wer die Wohnung verlaesst, soll
+#    nicht weiter auf einen von Hand gesetzten Wert heizen. Er steht ueber
+#    dem Zeitplan, damit ein Blockwechsel die Handeinstellung nicht
+#    einsammelt. Im Handbetrieb gibt das Skript den aktuell eingestellten
+#    Sollwert zurueck, laesst den Raum also unveraendert.
+#
+#    "Heizsaison aus" steht bewusst ganz oben und nicht unter Urlaub: sonst
+#    wuerde der Urlaubsmodus im Sommer auf 12 Grad heizen und damit waermer
+#    als die Saisonabschaltung selbst.
+#
+#    Geschrieben wird nur, wenn der Sollwert abweicht oder der hvac_mode nicht
+#    "heat" ist. Damit werden Ausloeser, die nichts veraendern, zu Leerlaeufen
+#    statt zu sechs Funkbefehlen - im Sommer dauerhaft.
+# -----------------------------------------------------------------------------
+script:
+  heizung_anwenden:
+    alias: Heizung anwenden
+    icon: mdi:radiator
+    mode: restart
+    sequence:
+      - variables:
+        # Frostschutz. Gilt fuer die Saisonabschaltung, den Frostschutz-Schalter
+        # (input_boolean.heizung_urlaub) und offene Fenster.
+        # hvac_mode bleibt dabei "heat", das Ventil oeffnet also weiterhin,
+        # wenn ein Raum tatsaechlich unter diesen Wert faellt.
+          frostschutz: 7
+        # Komfort- und Absenkwerte kommen aus den Helfern
+        # input_number.heizung_komfort_<raum> / heizung_absenk_<raum>
+        # (UI-Helfer). Die Zahl in float() ist nur der Rueckfallwert.
+        # Kinderzimmer seit 28.10.2026 mit Fenster-Merker (nur Kontakt).
+          raeume:
+            wohnzimmer:
+              climate: climate.better_thermostat_wohnzimmer_heizung
+              zeitplan: schedule.heizung_wohnzimmer
+              fenster: input_boolean.heizung_fenster_wohnzimmer
+              manuell: input_datetime.heizung_manuell_wohnzimmer
+              komfort: "{{ states('input_number.heizung_komfort_wohnzimmer') | float(21.5) }}"
+              absenk: "{{ states('input_number.heizung_absenk_wohnzimmer') | float(18) }}"
+            schlafzimmer:
+              climate: climate.schlafzimmer_heizung
+              zeitplan: schedule.heizung_schlafzimmer
+              fenster: input_boolean.heizung_fenster_schlafzimmer
+              manuell: input_datetime.heizung_manuell_schlafzimmer
+              komfort: "{{ states('input_number.heizung_komfort_schlafzimmer') | float(18) }}"
+              absenk: "{{ states('input_number.heizung_absenk_schlafzimmer') | float(16) }}"
+            kinderzimmer:
+              climate: climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+              zeitplan: schedule.heizung_kinderzimmer
+              fenster: input_boolean.heizung_fenster_kinderzimmer
+              manuell: input_datetime.heizung_manuell_kinderzimmer
+              komfort: "{{ states('input_number.heizung_komfort_kinderzimmer') | float(20) }}"
+              absenk: "{{ states('input_number.heizung_absenk_kinderzimmer') | float(18) }}"
+            badezimmer:
+              climate: climate.sonoff_trvzb_badezimmer_thermostat
+              zeitplan: schedule.heizung_badezimmer
+              fenster: none
+              manuell: input_datetime.heizung_manuell_badezimmer
+              komfort: "{{ states('input_number.heizung_komfort_badezimmer') | float(22) }}"
+              absenk: "{{ states('input_number.heizung_absenk_badezimmer') | float(18) }}"
+            vorzimmer:
+              climate: climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+              zeitplan: schedule.heizung_vorzimmer
+              fenster: none
+              manuell: input_datetime.heizung_manuell_vorzimmer
+              komfort: "{{ states('input_number.heizung_komfort_vorzimmer') | float(18) }}"
+              absenk: "{{ states('input_number.heizung_absenk_vorzimmer') | float(16) }}"
+      - repeat:
+          for_each: "{{ raeume | list }}"
+          sequence:
+            - variables:
+                climate_id: "{{ raeume[repeat.item].climate }}"
+                ziel: >-
+                  {% set r = raeume[repeat.item] %}
+                  {% set personen = states.person | list | count %}
+                  {% set daheim = states('zone.home') | int(0) %}
+                  {% if is_state('input_boolean.heizung_saison_aus', 'on') %}
+                    {{ frostschutz }}
+                  {% elif is_state('input_boolean.heizung_urlaub', 'on') %}
+                    {{ frostschutz }}
+                  {% elif r.fenster != 'none' and is_state(r.fenster, 'on') %}
+                    {{ frostschutz }}
+                  {% elif personen > 0 and daheim == 0 %}
+                    {{ states('input_number.heizung_abwesend_temperatur') | float(16) }}
+                  {% elif as_timestamp(states(r.manuell), 0) > as_timestamp(now()) %}
+                    {{ state_attr(climate_id, 'temperature') | float(r.absenk) }}
+                  {% elif is_state(r.zeitplan, 'on') %}
+                    {{ r.komfort }}
+                  {% else %}
+                    {{ r.absenk }}
+                  {% endif %}
+          # Nur schreiben, wenn sich etwas aendert. Ein von Hand abgeschaltetes
+          # Ventil liefert kein temperature-Attribut, faellt ueber float(-99)
+          # durch und wird dadurch weiterhin zurueckgeholt.
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ (state_attr(climate_id, 'temperature') | float(-99))
+                         != (ziel | float)
+                       or not is_state(climate_id, 'heat') }}
+              then:
+                - action: climate.set_temperature
+                  target:
+                    entity_id: "{{ climate_id }}"
+                  data:
+                    hvac_mode: heat
+                    temperature: "{{ ziel | float }}"
+                - delay:
+                    milliseconds: 300
+
+# Raum-Buttons im Dashboard (Komfort, Frostschutz, Boost). Setzt den Sollwert
+# und den Handbetrieb ausdruecklich, statt sich auf die Kontext-Erkennung zu
+# verlassen. Boost arbeitet so auch mit Better Thermostat zusammen, statt die
+# TRVs direkt anzusteuern.
+  heizung_raum_stufe:
+    alias: Heizung Raum auf Stufe setzen
+    icon: mdi:radiator
+    mode: parallel
+    max: 10
+    fields:
+      raum:
+        description: wohnzimmer, schlafzimmer, kinderzimmer, badezimmer oder vorzimmer
+        required: true
+        example: wohnzimmer
+      stufe:
+        description: komfort, frostschutz oder boost
+        required: true
+        example: komfort
+    sequence:
+      - variables:
+          boost_temperatur: 25
+          boost_minuten: 30
+          climate_id: >-
+            {{ {'wohnzimmer': 'climate.better_thermostat_wohnzimmer_heizung',
+                'schlafzimmer': 'climate.schlafzimmer_heizung',
+                'kinderzimmer': 'climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat',
+                'badezimmer': 'climate.sonoff_trvzb_badezimmer_thermostat',
+                'vorzimmer': 'climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat'
+               }.get(raum, 'none') }}
+          ziel: >-
+            {% if stufe == 'frostschutz' %}7
+            {% elif stufe == 'boost' %}{{ boost_temperatur }}
+            {% else %}{{ states('input_number.heizung_komfort_' ~ raum) | float(20) }}
+            {% endif %}
+          minuten: >-
+            {{ boost_minuten if stufe == 'boost'
+               else (states('input_number.heizung_manuell_dauer') | float(3) * 60) | int }}
+          automatik_gesperrt: >-
+            {{ is_state('input_boolean.heizung_saison_aus', 'on')
+               or is_state('input_boolean.heizung_urlaub', 'on') }}
+      - condition: template
+        value_template: "{{ climate_id != 'none' }}"
+    # Boost ohne Handbetrieb wuerde bis zum naechsten Ausloeser auf 25 Grad
+    # stehen bleiben. Bei Saison aus oder Frostschutz deshalb kein Boost.
+      - condition: template
+        value_template: "{{ not (stufe == 'boost' and automatik_gesperrt) }}"
+      - action: climate.set_temperature
+        target:
+          entity_id: "{{ climate_id }}"
+        data:
+          hvac_mode: heat
+          temperature: "{{ ziel | float }}"
+    # Handbetrieb ausdruecklich setzen, und zwar NACH dem Schreiben mit kurzer
+    # Pause: Falls "Handbetrieb erkannt" auf diese Aenderung ebenfalls reagiert
+    # und 3 h eintraegt, gewinnt danach der Wert dieses Skripts. Sonst liefe ein
+    # Boost 3 h statt 30 min. Bei Saison aus oder Frostschutz kein Handbetrieb.
+      - if:
+          - condition: template
+            value_template: "{{ not automatik_gesperrt }}"
+        then:
+          - delay:
+              seconds: 3
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: "input_datetime.heizung_manuell_{{ raum }}"
+            data:
+              datetime: >-
+                {{ (now() + timedelta(minutes=minuten | int)).strftime('%Y-%m-%d %H:%M:%S') }}
+automation:
+
+  # --- Zeitplan: reagiert auf jeden Blockwechsel -----------------------------
+  - id: heizung_zeitplan
+    alias: "Heizung: Zeitplan"
+    description: >-
+      Setzt beim Wechsel eines Zeitplanblocks die passende Temperatur.
+      Entspricht dem automatischen Heizplan in Tado.
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: state
+        entity_id:
+          - schedule.heizung_wohnzimmer
+          - schedule.heizung_schlafzimmer
+          - schedule.heizung_kinderzimmer
+          - schedule.heizung_badezimmer
+          - schedule.heizung_vorzimmer
+        to: ["on", "off"]
+    actions:
+      - action: script.heizung_anwenden
+
+# --- Alle ausser Haus -----------------------------------------------------
+  - id: heizung_abwesend
+    alias: "Heizung: Alle ausser Haus"
+    description: >-
+      Senkt nach 10 Minuten ohne Anwesende auf die Abwesenheitstemperatur.
+      Die Verzoegerung verhindert Absenkungen beim kurzen Muellrausbringen.
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: zone.home
+        below: 1
+        for: "00:10:00"
+    conditions:
+      - condition: template
+        value_template: "{{ states.person | list | count > 0 }}"
+    actions:
+      - action: script.heizung_anwenden
+
+# --- Rueckkehr ------------------------------------------------------------
+  - id: heizung_ankunft
+    alias: "Heizung: Ankunft"
+    description: Stellt beim Betreten der Wohnung sofort den Zeitplan wieder her.
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: zone.home
+        above: 0
+    actions:
+      - action: script.heizung_anwenden
+
+# --- Vorheizen auf dem Heimweg -------------------------------------------
+#  Nutzt die Proximity-Integration "Home".
+  - id: heizung_vorheizen
+    alias: "Heizung: Vorheizen auf dem Heimweg"
+    description: >-
+      Startet den Zeitplan bereits waehrend der Anfahrt, sobald sich jemand
+      der Wohnung naehert.
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.home_entfernung_des_nachstgelegenen
+        below: input_number.heizung_vorheizen_distanz
+    conditions:
+      - condition: state
+        entity_id: sensor.home_bewegung_des_nachstgelegenen
+        state: "towards"
+      - condition: numeric_state
+        entity_id: zone.home
+        below: 1
+    actions:
+      - action: script.heizung_anwenden
+
+# --- Fenster offen: Erkennung --------------------------------------------
+#  Setzt neben dem Merker eine Ablaufzeit (input_datetime ..._bis, UI-Helfer).
+#  Sie ueberdauert einen Neustart, anders als ein for: im Ausloeser.
+#
+#  Ausloeser sind die Fensterkontakte binary_sensor.<raum>_fenster:
+#  Wohnzimmer seit 27.10.2026, Schlafzimmer und Kinderzimmer seit
+#  28.10.2026. 30 s Verzoegerung, damit kurzes Oeffnen nicht drosselt.
+#  Jeder der drei Raeume hat genau ein Fenster.
+#
+#  Die Temperatursturz-Erkennung (Trend-Sensoren der Raumfuehler)
+#  ist entfernt: Wohnzimmer seit 30.10.2026 (drosselte um 16:12, obwohl
+#  dort kein Fenster offen war - die kalte Luft kam aus dem geluefteten
+#  Schlafzimmer), Schlafzimmer seit 31.10.2026. Faellt ein Kontakt aus,
+#  bleibt die geraeteeigene Fenstererkennung der Ventile als Rueckfall.
+  - id: heizung_fenster_erkannt
+    alias: "Heizung: Fenster offen erkannt"
+    description: >-
+      Erkennt ein offenes Fenster am Fensterkontakt (Wohn-, Schlaf- und
+      Kinderzimmer) und drosselt den betroffenen Raum auf 7 Grad.
+    mode: parallel
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.wohnzimmer_fenster
+        from: "off"
+        to: "on"
+        for: "00:00:30"
+        id: wohnzimmer
+      - trigger: state
+        entity_id: binary_sensor.schlafzimmer_fenster
+        from: "off"
+        to: "on"
+        for: "00:00:30"
+        id: schlafzimmer
+      - trigger: state
+        entity_id: binary_sensor.kinderzimmer_fenster
+        from: "off"
+        to: "on"
+        for: "00:00:30"
+        id: kinderzimmer
+    conditions:
+    # Kommt ein Kontakt nach einem Neustart aus unavailable/unknown
+    # zurueck, ist das kein Oeffnen.
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none
+             and trigger.from_state.state not in ['unavailable', 'unknown'] }}
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: "input_datetime.heizung_fenster_{{ trigger.id }}_bis"
+        data:
+          datetime: >-
+            {{ (now() + timedelta(minutes=45)).strftime('%Y-%m-%d %H:%M:%S') }}
+      - action: input_boolean.turn_on
+        target:
+          entity_id: "input_boolean.heizung_fenster_{{ trigger.id }}"
+      - action: script.heizung_anwenden
+
+# --- Fenster offen: Ende --------------------------------------------------
+#  Kein eigener Aufruf von script.heizung_anwenden: "Sollwerte uebernehmen"
+#  reagiert auf Merker -> aus und wendet die Heizung an.
+#
+#  Raeume mit Fensterkontakt (Wohn-, Schlaf-, Kinderzimmer): Schliessen des
+#  Kontakts hebt sofort auf. Solange der Kontakt offen meldet, hebt die
+#  Ablaufzeit die Drosselung nicht auf. Die Bedingung greift ueber den
+#  Namen binary_sensor.<raum>_fenster.
+  - id: heizung_fenster_geschlossen
+    alias: "Heizung: Fenster wieder geschlossen"
+    description: >-
+      Hebt die Drosselung auf, sobald der Fensterkontakt schliesst,
+      spaetestens nach 45 Minuten. Nicht, solange der Fensterkontakt des
+      Raums offen meldet.
+    mode: parallel
+    triggers:
+      - trigger: time
+        at: input_datetime.heizung_fenster_wohnzimmer_bis
+        id: wohnzimmer
+      - trigger: time
+        at: input_datetime.heizung_fenster_schlafzimmer_bis
+        id: schlafzimmer
+      - trigger: time
+        at: input_datetime.heizung_fenster_kinderzimmer_bis
+        id: kinderzimmer
+      - trigger: state
+        entity_id: binary_sensor.wohnzimmer_fenster
+        from: "on"
+        to: "off"
+        id: wohnzimmer
+      - trigger: state
+        entity_id: binary_sensor.schlafzimmer_fenster
+        from: "on"
+        to: "off"
+        id: schlafzimmer
+      - trigger: state
+        entity_id: binary_sensor.kinderzimmer_fenster
+        from: "on"
+        to: "off"
+        id: kinderzimmer
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ is_state('input_boolean.heizung_fenster_' ~ trigger.id, 'on') }}
+      - condition: template
+        value_template: >-
+          {{ not is_state('binary_sensor.' ~ trigger.id ~ '_fenster', 'on') }}
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: "input_boolean.heizung_fenster_{{ trigger.id }}"
+
+# --- Frostschutz-Schalter (frueher Urlaubsmodus) ----------------------------
+  - id: heizung_urlaub
+    alias: "Heizung: Urlaubsmodus"
+    description: >-
+      Schaltet alle Raeume auf Frostschutz (7 Grad) und beim Ausschalten
+      zurueck auf den Zeitplan. Im Dashboard heisst der Schalter "Frostschutz".
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.heizung_urlaub
+        to: ["on", "off"]
+    actions:
+      - action: script.heizung_anwenden
+
+# --- Heizsaison -----------------------------------------------------------
+  - id: heizung_saison
+    alias: "Heizung: Heizsaison umgeschaltet"
+    description: >-
+      Setzt beim Beenden der Heizsaison alle Raeume auf Frostschutz und beim
+      Starten sofort wieder den Zeitplan. Ohne diese Automation wuerde der
+      Schalter erst beim naechsten anderen Ausloeser wirken.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.heizung_saison_aus
+        to: ["on", "off"]
+    actions:
+      - action: script.heizung_anwenden
+
+# --- Handbetrieb erkannt --------------------------------------------------
+#  Erkennt eine Aenderung der Solltemperatur, die NICHT vom Skript kommt,
+#  und setzt fuer diesen Raum ein Ablaufdatum. Bis dahin laesst der
+#  Zeitplan den Raum in Ruhe.
+#
+#  Die Unterscheidung laeuft ueber context.parent_id: Aenderungen aus einem
+#  Skript oder einer Automation tragen die Kennung des ausloesenden
+#  Kontexts, eine Handschaltung nicht. Damit sind Oberflaeche, Sprache und
+#  das Rad am Ventil erfasst, die eigenen Schreibvorgaenge dagegen nicht.
+#
+#  Ausnahme (Fix 23.10.2026): Automationen mit Zeitausloeser, etwa
+#  "Handbetrieb abgelaufen", haben keine parent_id. Ihre Schreibvorgaenge
+#  sahen wie Handschaltungen aus und starteten den Handbetrieb sofort neu.
+#  Aenderungen bis 30 s nach einem Lauf von script.heizung_anwenden zaehlen
+#  deshalb nicht als Handbetrieb.
+#
+#  Fix 26.11.2026: Kommt ein Regler aus unavailable zurueck (z. B. Better
+#  Thermostat Schlafzimmer nach Neuladen), taucht das temperature-Attribut
+#  wieder auf und sah wie eine Handschaltung aus. Zaehlt nur noch, wenn der
+#  Regler vorher erreichbar war und sich der Sollwert wirklich geaendert hat.
+  - id: heizung_manuell_erkannt
+    alias: "Heizung: Handbetrieb erkannt"
+    description: >-
+      Koppelt einen Raum nach einer Handaenderung zeitweise vom Zeitplan ab,
+      damit die Einstellung nicht beim naechsten Blockwechsel verschwindet.
+    mode: parallel
+    max: 10
+    triggers:
+      - trigger: state
+        entity_id:
+          - climate.better_thermostat_wohnzimmer_heizung
+          - climate.schlafzimmer_heizung
+          - climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat
+          - climate.sonoff_trvzb_badezimmer_thermostat
+          - climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat
+        attribute: temperature
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.context.parent_id is none }}"
+    # Rueckkehr aus unavailable/unknown ist keine Handschaltung, und der
+    # Sollwert muss sich tatsaechlich geaendert haben - siehe Fix oben.
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none
+             and trigger.from_state.state not in ['unavailable', 'unknown']
+             and trigger.from_state.attributes.temperature
+                 != trigger.to_state.attributes.temperature }}
+    # Schreibvorgaenge des Heizungsskripts aus zeitgesteuerten Automationen
+    # tragen ebenfalls keine parent_id - siehe Kommentar oben.
+      - condition: template
+        value_template: >-
+          {% set t = state_attr('script.heizung_anwenden', 'last_triggered') %}
+          {{ t is none or (now() - t).total_seconds() > 30 }}
+    # Kein Sollwert, kein Handbetrieb - ein abgeschaltetes Ventil liefert
+    # kein temperature-Attribut.
+      - condition: template
+        value_template: "{{ trigger.to_state.attributes.temperature is not none }}"
+    # Waehrend Saisonabschaltung und Urlaub keinen Handbetrieb starten:
+    # diese Stufen stehen ohnehin darueber und wuerden ihn ueberstimmen.
+      - condition: state
+        entity_id: input_boolean.heizung_saison_aus
+        state: "off"
+      - condition: state
+        entity_id: input_boolean.heizung_urlaub
+        state: "off"
+    actions:
+      - variables:
+          helfer: >-
+            {{ {
+              'climate.better_thermostat_wohnzimmer_heizung':
+                'input_datetime.heizung_manuell_wohnzimmer',
+              'climate.schlafzimmer_heizung':
+                'input_datetime.heizung_manuell_schlafzimmer',
+              'climate.kinderzimmer_sonoff_trvzb_kinderzimmer_thermostat':
+                'input_datetime.heizung_manuell_kinderzimmer',
+              'climate.sonoff_trvzb_badezimmer_thermostat':
+                'input_datetime.heizung_manuell_badezimmer',
+              'climate.vorzimmer_sonoff_trvzb_vorzimmer_thermostat':
+                'input_datetime.heizung_manuell_vorzimmer'
+            }.get(trigger.entity_id, 'none') }}
+      - condition: template
+        value_template: "{{ helfer != 'none' }}"
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: "{{ helfer }}"
+        data:
+          datetime: >-
+            {{ (now() + timedelta(hours=states('input_number.heizung_manuell_dauer')
+               | float(3))).strftime('%Y-%m-%d %H:%M:%S') }}
+
+# --- Handbetrieb abgelaufen ----------------------------------------------
+  - id: heizung_manuell_abgelaufen
+    alias: "Heizung: Handbetrieb abgelaufen"
+    description: >-
+      Stellt den Zeitplan wieder her, sobald ein Handbetrieb ausgelaufen ist.
+      Ohne diese Automation wuerde der Raum bis zum naechsten anderen
+      Ausloeser auf dem Handwert stehen bleiben.
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: time
+        at: input_datetime.heizung_manuell_wohnzimmer
+      - trigger: time
+        at: input_datetime.heizung_manuell_schlafzimmer
+      - trigger: time
+        at: input_datetime.heizung_manuell_kinderzimmer
+      - trigger: time
+        at: input_datetime.heizung_manuell_badezimmer
+      - trigger: time
+        at: input_datetime.heizung_manuell_vorzimmer
+    actions:
+      - action: script.heizung_anwenden
+
+# --- Sollwerte und Zustaende geaendert --------------------------------------
+#  Reagiert ausserdem auf jede Aenderung der Handbetrieb-Helfer und auf das
+#  Zuruecknehmen eines Fenster-Merkers. Sonst wirkt "Handbetrieb beenden"
+#  (Helfer in die Vergangenheit) oder ein von Hand zurueckgenommener
+#  Fenster-Merker erst beim naechsten Zeitplanwechsel. Zusaetzliche Laeufe
+#  sind harmlos, das Skript schreibt nur bei Abweichung. restart, damit bei
+#  mehreren gleichzeitig geaenderten Helfern der letzte Lauf den vollstaendigen
+#  Stand sieht.
+  - id: heizung_sollwerte_geaendert
+    alias: "Heizung: Sollwerte uebernehmen"
+    description: >-
+      Wendet Aenderungen an Temperaturreglern, Handbetrieb und Fenster-Merkern
+      sofort an.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_number.heizung_abwesend_temperatur
+          - input_number.heizung_komfort_wohnzimmer
+          - input_number.heizung_absenk_wohnzimmer
+          - input_number.heizung_komfort_schlafzimmer
+          - input_number.heizung_absenk_schlafzimmer
+          - input_number.heizung_komfort_kinderzimmer
+          - input_number.heizung_absenk_kinderzimmer
+          - input_number.heizung_komfort_badezimmer
+          - input_number.heizung_absenk_badezimmer
+          - input_number.heizung_komfort_vorzimmer
+          - input_number.heizung_absenk_vorzimmer
+          - input_datetime.heizung_manuell_wohnzimmer
+          - input_datetime.heizung_manuell_schlafzimmer
+          - input_datetime.heizung_manuell_kinderzimmer
+          - input_datetime.heizung_manuell_badezimmer
+          - input_datetime.heizung_manuell_vorzimmer
+        to:
+      - trigger: state
+        entity_id:
+          - input_boolean.heizung_fenster_wohnzimmer
+          - input_boolean.heizung_fenster_schlafzimmer
+          - input_boolean.heizung_fenster_kinderzimmer
+        to: "off"
+    actions:
+      - action: script.heizung_anwenden
+
+# --- Nach Neustart --------------------------------------------------------
+  - id: heizung_nach_neustart
+    alias: "Heizung: Zustand nach Neustart herstellen"
+    description: >-
+      Gleicht die Ventile nach einem Neustart von Home Assistant wieder mit
+      dem Zeitplan ab.
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "00:02:00"
+      - action: script.heizung_anwenden
+
+# --- Fenster-Merker nach Neustart ------------------------------------------
+#  Ein Zeitausloeser feuert nicht nachtraeglich. Ist die Ablaufzeit eines
+#  Merkers waehrend des Neustarts verstrichen, nimmt diese Automation ihn
+#  zurueck. Unbekannte Ablaufzeit gilt als abgelaufen - der Raum heizt dann
+#  wieder, das ist die sichere Richtung.
+  - id: heizung_fenster_nach_neustart
+    alias: "Heizung: Fenster-Merker nach Neustart pruefen"
+    description: >-
+      Nimmt nach einem Neustart Fenster-Merker zurueck, deren Ablaufzeit
+      waehrend des Neustarts verstrichen ist. Die Heizung wendet danach
+      "Sollwerte uebernehmen" an.
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "00:01:00"
+      - repeat:
+          for_each:
+            - wohnzimmer
+            - schlafzimmer
+            - kinderzimmer
+          sequence:
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ is_state('input_boolean.heizung_fenster_' ~ repeat.item, 'on')
+                       and not is_state('binary_sensor.' ~ repeat.item ~ '_fenster', 'on')
+                       and as_timestamp(states('input_datetime.heizung_fenster_'
+                           ~ repeat.item ~ '_bis'), 0) <= as_timestamp(now()) }}
+              then:
+                - action: input_boolean.turn_off
+                  target:
+                    entity_id: "input_boolean.heizung_fenster_{{ repeat.item }}"
+
+# --- Ventil-Fensterautomatik aktiv halten ---------------------------------
+  - id: heizung_trv_fensterautomatik
+    alias: "Heizung: Fensterautomatik der Ventile aktiv halten"
+    description: >-
+      Die geraeteeigene Fenstererkennung der TRVs ist die einzige Absicherung
+      in Raeumen ohne Raumfuehler. Diese Automation schaltet sie wieder ein,
+      falls sie versehentlich deaktiviert wurde.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id:
+          - switch.sonoff_trvzb_wohnzimmer_1_geoffnetes_fenster
+          - switch.sonoff_trvzb_wohnzimmer_2_geoffnetes_fenster
+          - switch.sonoff_trvzb_schlafzimmer_geoffnetes_fenster
+          - switch.kinderzimmer_sonoff_trvzb_kinderzimmer_geoffnetes_fenster
+          - switch.sonoff_trvzb_badezimmer_geoffnetes_fenster
+          - switch.vorzimmer_sonoff_trvzb_vorzimmer_geoffnetes_fenster
+        to: "off"
+        for: "02:00:00"
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ trigger.entity_id }}"
+
+# Die frueher hier stehende Automation "Heizung: Batterie schwach" ist entfallen.
+# Der Systemcheck in meldungen.yaml prueft dieselben sechs Batteriesensoren gegen
+# dieselbe Grenze von 20 Prozent, nimmt die Meldung nach dem Batteriewechsel
+# zurueck und stellt sie sonst am naechsten Tag erneut.
+template:
+# Fuer den Dashboard-Header: ist mindestens ein Raum im Handbetrieb, und bis
+# wann. Rein lesend, steuert nichts.
+  - binary_sensor:
+      - name: Heizung Handbetrieb aktiv
+        unique_id: heizung_handbetrieb_aktiv
+        icon: mdi:hand-back-right-outline
+        state: >-
+          {% set ns = namespace(n=0) %}
+          {% for r in ['wohnzimmer', 'schlafzimmer', 'kinderzimmer', 'badezimmer', 'vorzimmer'] %}
+            {% if as_timestamp(states('input_datetime.heizung_manuell_' ~ r), 0) > as_timestamp(now()) %}
+              {% set ns.n = ns.n + 1 %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.n > 0 }}
+        attributes:
+          raeume: >-
+            {% set namen = {'wohnzimmer': 'Wohnzimmer', 'schlafzimmer': 'Schlafzimmer',
+                            'kinderzimmer': 'Kinderzimmer', 'badezimmer': 'Bad',
+                            'vorzimmer': 'Vorzimmer'} %}
+            {% set ns = namespace(l=[]) %}
+            {% for r, name in namen.items() %}
+              {% if as_timestamp(states('input_datetime.heizung_manuell_' ~ r), 0) > as_timestamp(now()) %}
+                {% set ns.l = ns.l + [name] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.l }}
+          bis: >-
+            {% set ns = namespace(max=0) %}
+            {% for r in ['wohnzimmer', 'schlafzimmer', 'kinderzimmer', 'badezimmer', 'vorzimmer'] %}
+              {% set t = as_timestamp(states('input_datetime.heizung_manuell_' ~ r), 0) %}
+              {% if t > ns.max %}{% set ns.max = t %}{% endif %}
+            {% endfor %}
+            {{ ns.max | timestamp_custom('%H:%M') if ns.max > as_timestamp(now()) else '' }}
+
+# Anzeigezustand je Raum fuer die Raumkacheln im Dashboard "Zuhause"
+# (seit 06.10.2026). Die Logik steht einmal in custom_templates/zuhause.jinja.
+# Zustand: offline, fenster, heizt, frostschutz, hand, boost, plan.
+# Attribute: text (Zeile unter dem Raumnamen), farbe (Mushroom-Farbe).
+# Rein lesend, steuert nichts.
+  - sensor:
+      - name: Heizung Status Wohnzimmer
+        unique_id: heizung_status_wohnzimmer
+        icon: mdi:sofa
+        state: "{% from 'zuhause.jinja' import raum %}{{ raum('wohnzimmer', 'zustand') }}"
+        attributes:
+          text: "{% from 'zuhause.jinja' import raum %}{{ raum('wohnzimmer', 'text') }}"
+          farbe: "{% from 'zuhause.jinja' import raum %}{{ raum('wohnzimmer', 'farbe') }}"
+      - name: Heizung Status Schlafzimmer
+        unique_id: heizung_status_schlafzimmer
+        icon: mdi:bed-king-outline
+        state: "{% from 'zuhause.jinja' import raum %}{{ raum('schlafzimmer', 'zustand') }}"
+        attributes:
+          text: "{% from 'zuhause.jinja' import raum %}{{ raum('schlafzimmer', 'text') }}"
+          farbe: "{% from 'zuhause.jinja' import raum %}{{ raum('schlafzimmer', 'farbe') }}"
+      - name: Heizung Status Kinderzimmer
+        unique_id: heizung_status_kinderzimmer
+        icon: mdi:teddy-bear
+        state: "{% from 'zuhause.jinja' import raum %}{{ raum('kinderzimmer', 'zustand') }}"
+        attributes:
+          text: "{% from 'zuhause.jinja' import raum %}{{ raum('kinderzimmer', 'text') }}"
+          farbe: "{% from 'zuhause.jinja' import raum %}{{ raum('kinderzimmer', 'farbe') }}"
+      - name: Heizung Status Badezimmer
+        unique_id: heizung_status_badezimmer
+        icon: mdi:shower-head
+        state: "{% from 'zuhause.jinja' import raum %}{{ raum('badezimmer', 'zustand') }}"
+        attributes:
+          text: "{% from 'zuhause.jinja' import raum %}{{ raum('badezimmer', 'text') }}"
+          farbe: "{% from 'zuhause.jinja' import raum %}{{ raum('badezimmer', 'farbe') }}"
+      - name: Heizung Status Vorzimmer
+        unique_id: heizung_status_vorzimmer
+        icon: mdi:door-open
+        state: "{% from 'zuhause.jinja' import raum %}{{ raum('vorzimmer', 'zustand') }}"
+        attributes:
+          text: "{% from 'zuhause.jinja' import raum %}{{ raum('vorzimmer', 'text') }}"
+          farbe: "{% from 'zuhause.jinja' import raum %}{{ raum('vorzimmer', 'farbe') }}"

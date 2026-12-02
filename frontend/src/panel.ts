@@ -39,6 +39,10 @@ function slug(text: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+const COFFEE_URL = "https://buymeacoffee.com/blizzard7987";
+
+// The brand mark from brand/icon.svg. The cursor takes the colour of the text around it.
+const iconMark = html`<svg aria-hidden="true" width="26" height="26" viewBox="0 0 256 256"><g fill="#94A3B8" fill-opacity="0.5"><rect x="18" y="46" width="44" height="44" rx="22"></rect><circle cx="78" cy="68" r="7"></circle><rect x="18" y="114" width="84" height="44" rx="22"></rect><circle cx="118" cy="136" r="7"></circle><rect x="18" y="182" width="60" height="44" rx="22"></rect><circle cx="94" cy="204" r="7"></circle></g><g fill="#10B981"><rect x="94" y="46" width="104" height="44" rx="22"></rect><rect x="134" y="114" width="104" height="44" rx="22"></rect><rect x="110" y="182" width="104" height="44" rx="22"></rect></g><g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M218 40v56"></path><path d="M206 34h6a6 6 0 0 1 6 6a6 6 0 0 1 6-6h6"></path><path d="M206 102h6a6 6 0 0 0 6-6a6 6 0 0 0 6 6h6"></path></g></svg>`;
 const iconArrow = html`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg>`;
 const iconCheck = html`<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--re-good)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>`;
 const iconWarn = html`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"></path><path d="M12 10v4"></path><path d="M12 17h.01"></path></svg>`;
@@ -369,6 +373,7 @@ export class RenameEverywherePanel extends LitElement {
     return html`
       <header class="bar">
         <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
+        <span class="mark">${iconMark}</span>
         <div class="name">${t("title")}</div>
       </header>
       <main class=${this._view === "preview" ? "" : "padded"}>
@@ -895,6 +900,10 @@ export class RenameEverywherePanel extends LitElement {
               </button>
             </div>
           </div>
+          <span class="muted">
+            ${t("coffee_text")}
+            <a href=${COFFEE_URL} target="_blank" rel="noopener noreferrer">${t("coffee_link")}</a>
+          </span>
         </div>
       </div>
     `;

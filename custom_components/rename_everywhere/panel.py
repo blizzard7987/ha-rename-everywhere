@@ -44,7 +44,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         # after an update instead of showing a cached one.
         module_url=f"{STATIC_URL}/{MODULE_FILE}?v={integration.version}-{stamp}",
         sidebar_title="Rename Everywhere",
-        sidebar_icon="mdi:rename-box",
+        sidebar_icon="mdi:rename",
         require_admin=True,
         config={"version": str(integration.version)},
     )
