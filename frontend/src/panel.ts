@@ -18,7 +18,8 @@ import type {
 
 const DOMAIN = "rename_everywhere";
 const VISIBLE_PER_GROUP = 5;
-const MAX_OPTIONS = 8;
+// The list scrolls. More than this is quicker to find by typing than by scrolling.
+const MAX_OPTIONS = 60;
 const OBJECT_ID = /^(?!_)[a-z0-9_]+(?<!_)$/;
 
 type View = "form" | "preview" | "result";
@@ -27,6 +28,7 @@ type Busy = "" | "search" | "apply" | "undo";
 interface Option {
   id: string;
   name: string;
+  area?: string;
 }
 
 /** Turn a name into the form Home Assistant uses for IDs. */
@@ -95,10 +97,14 @@ export class RenameEverywherePanel extends LitElement {
     return true;
   }
 
-  protected updated(): void {
+  protected updated(changed: PropertyValues): void {
     if (!this._loaded && this.hass) {
       this._loaded = true;
       void this._loadHistory();
+    }
+    if (changed.has("_active")) {
+      // Keep the entry the arrow keys moved to inside the visible part of the list.
+      this.renderRoot.querySelector(".options button.active")?.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -146,14 +152,16 @@ export class RenameEverywherePanel extends LitElement {
     };
   }
 
-  private _options(): Option[] {
+  /** The entities that match what was typed: name, ID and area all count. */
+  private _options(): { shown: Option[]; total: number } {
     const words = this._query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const found: Option[] = [];
     for (const id of Object.keys(this.hass.entities)) {
       const name = this._name(id);
-      const haystack = `${name} ${id}`.toLowerCase();
+      const area = this._place(id).area;
+      const haystack = `${name} ${id} ${area}`.toLowerCase();
       if (words.every((word) => haystack.includes(word))) {
-        found.push({ id, name });
+        found.push({ id, name, area });
       }
     }
     const first = words[0] ?? "";
@@ -161,9 +169,10 @@ export class RenameEverywherePanel extends LitElement {
       first && (option.name.toLowerCase().startsWith(first) || option.id.includes(`.${first}`))
         ? 0
         : 1;
-    return found
-      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-      .slice(0, MAX_OPTIONS);
+    found.sort(
+      (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
+    return { shown: found.slice(0, MAX_OPTIONS), total: found.length };
   }
 
   private get _domain(): string {
@@ -455,7 +464,7 @@ export class RenameEverywherePanel extends LitElement {
 
   private _renderPicker(): TemplateResult {
     const t = this._t;
-    const options = this._open ? this._options() : [];
+    const { shown: options, total } = this._open ? this._options() : { shown: [], total: 0 };
     return html`
       <div
         class="field"
@@ -496,12 +505,20 @@ export class RenameEverywherePanel extends LitElement {
                           class=${index === this._active ? "active" : ""}
                           @click=${() => this._pick(option)}
                         >
-                          <span>${option.name}</span>
+                          <span class="top">
+                            <span>${option.name}</span>
+                            ${option.area ? html`<span class="muted">${option.area}</span>` : nothing}
+                          </span>
                           <span class="mono muted">${option.id}</span>
                         </button>
                       </li>`,
                   )
                 : html`<li class="empty">${t("entity_none")}</li>`}
+              ${total > options.length
+                ? html`<li class="more-options">
+                    ${t("entity_more", { shown: options.length, total })}
+                  </li>`
+                : nothing}
             </ul>`
           : nothing}
       </div>

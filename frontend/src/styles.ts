@@ -184,7 +184,7 @@ export const styles = css`
     border: 1px solid var(--re-line);
     border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-    max-height: 340px;
+    max-height: min(420px, 55vh);
     overflow: auto;
   }
   .options button {
@@ -203,9 +203,34 @@ export const styles = css`
     text-align: left;
     cursor: pointer;
   }
-  .options button:hover,
+  .options button:hover {
+    background: color-mix(in srgb, var(--re-accent) 6%, var(--re-card));
+  }
+  /* The entry Enter would pick. Stronger than a hover, so the two are not confused. */
   .options button.active {
     background: var(--re-accent-bg);
+    box-shadow: inset 3px 0 0 var(--re-accent);
+  }
+  .options .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    width: 100%;
+  }
+  .options .top .muted {
+    flex: 0 0 auto;
+    font-size: 13px;
+  }
+  .options .more-options {
+    position: sticky;
+    bottom: -4px;
+    margin: 4px -4px -4px;
+    padding: 10px 14px;
+    background: var(--re-card);
+    border-top: 1px solid var(--re-line);
+    color: var(--re-muted);
+    font-size: 13px;
   }
   .options .empty {
     padding: 12px 10px;
