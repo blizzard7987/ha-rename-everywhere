@@ -114,13 +114,21 @@ def tree_digest(data: Any) -> str:
 
 
 def check_renames(
-    renames: Mapping[str, str], known_entity_ids: Collection[str] | None = None
+    renames: Mapping[str, str],
+    known_entity_ids: Collection[str] | None = None,
+    *,
+    already_renamed: bool = False,
 ) -> list[Problem]:
     """Check that every rename is allowed.
 
     ``known_entity_ids`` are the IDs that exist today. With them we can tell whether
     a new ID is already taken. An ID that is itself being renamed away in the same
     plan counts as free, which is what makes swaps and chains possible.
+
+    With ``already_renamed`` the entities carry their new IDs already and only the
+    references are left to do. Then the picture is the other way round: the new ID
+    has to exist, the old one must be free, and several old IDs may lead to one
+    entity, because it may have been renamed more than once.
     """
     problems: list[Problem] = []
     targets: dict[str, str] = {}
@@ -137,11 +145,18 @@ def check_renames(
         if split_entity_id(old)[0] != split_entity_id(new)[0]:
             problems.append(Problem("domain_changed", old, new))
             continue
-        if new in targets:
+        if new in targets and not already_renamed:
             problems.append(Problem("duplicate_target", old, new))
             continue
         targets[new] = old
-        if known_entity_ids is not None:
+        if known_entity_ids is None:
+            continue
+        if already_renamed:
+            if old in known_entity_ids:
+                problems.append(Problem("old_id_in_use", old))
+            if new not in known_entity_ids:
+                problems.append(Problem("target_missing", old, new))
+        else:
             if old not in known_entity_ids:
                 problems.append(Problem("unknown_entity", old))
             if new in known_entity_ids and new not in renames:
@@ -154,9 +169,11 @@ def build_plan(
     texts: Iterable[TextSource] = (),
     trees: Mapping[str, Any] | None = None,
     known_entity_ids: Collection[str] | None = None,
+    *,
+    already_renamed: bool = False,
 ) -> Plan:
     """Search every source and return the preview. Nothing is changed."""
-    problems = tuple(check_renames(renames, known_entity_ids))
+    problems = tuple(check_renames(renames, known_entity_ids, already_renamed=already_renamed))
     valid = {
         old: new
         for old, new in renames.items()

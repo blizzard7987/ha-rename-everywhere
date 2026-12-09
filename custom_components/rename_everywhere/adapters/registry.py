@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -16,19 +16,27 @@ class RegistryRenameError(Exception):
         self.done = done
 
 
+StepHook = Callable[[str, str], None]
+
+
 @callback
-def async_rename_entities(hass: HomeAssistant, renames: Mapping[str, str]) -> list[tuple[str, str]]:
+def async_rename_entities(
+    hass: HomeAssistant, renames: Mapping[str, str], on_step: StepHook | None = None
+) -> list[tuple[str, str]]:
     """Rename entities and return the steps taken, in order.
 
     An entity that already carries its new ID is skipped: the user renamed it
     themselves and only the references are left to do. Swaps and chains are
     resolved by renaming into free IDs first and using a temporary ID for cycles.
+    ``on_step`` is told about every step just before it happens.
     """
     registry = er.async_get(hass)
     pending = {old: new for old, new in renames.items() if registry.async_get(old) is not None}
     done: list[tuple[str, str]] = []
 
     def _step(old: str, new: str) -> None:
+        if on_step is not None:
+            on_step(old, new)
         try:
             registry.async_update_entity(old, new_entity_id=new)
         except Exception as err:
@@ -49,7 +57,9 @@ def async_rename_entities(hass: HomeAssistant, renames: Mapping[str, str]) -> li
 
 
 @callback
-def async_revert_steps(hass: HomeAssistant, steps: list[tuple[str, str]]) -> list[tuple[str, str]]:
+def async_revert_steps(
+    hass: HomeAssistant, steps: list[tuple[str, str]], on_step: StepHook | None = None
+) -> list[tuple[str, str]]:
     """Undo rename steps in reverse order. Returns the steps that could not be undone."""
     registry = er.async_get(hass)
     failed: list[tuple[str, str]] = []
@@ -57,6 +67,8 @@ def async_revert_steps(hass: HomeAssistant, steps: list[tuple[str, str]]) -> lis
         if registry.async_get(new) is None or registry.async_get(old) is not None:
             failed.append((old, new))
             continue
+        if on_step is not None:
+            on_step(new, old)
         try:
             registry.async_update_entity(new, new_entity_id=old)
         except Exception:

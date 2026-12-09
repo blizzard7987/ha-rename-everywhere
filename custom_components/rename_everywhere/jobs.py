@@ -10,6 +10,9 @@ Applying follows a fixed order and can put everything back at every step:
 4. Rename the entities in the registry.
 5. Save the dashboards.
 6. Reload.
+
+A run can also follow a rename the user made elsewhere. Then step 4 has happened
+already and the rest is the same.
 """
 
 from __future__ import annotations
@@ -20,9 +23,9 @@ import secrets
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
@@ -42,6 +45,9 @@ from .engine.planner import (
 )
 from .engine.rewrite import SourceChangedError
 from .preview import Preview, as_response, async_collect
+
+if TYPE_CHECKING:
+    from .watcher import RenameWatcher
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,12 +69,28 @@ class RenameManager:
         self.hass = hass
         self._plans: dict[str, tuple[datetime, Preview]] = {}
         self._lock = asyncio.Lock()
+        self._own_steps: set[tuple[str, str]] = set()
+        self.watcher: RenameWatcher | None = None
+
+    @callback
+    def _note_own_step(self, old: str, new: str) -> None:
+        self._own_steps.add((old, new))
+
+    @callback
+    def async_take_own_step(self, old: str, new: str) -> bool:
+        """Tell whether a rename seen in the registry was made by a run of ours."""
+        if (old, new) in self._own_steps:
+            self._own_steps.discard((old, new))
+            return True
+        return False
 
     # ----------------------------------------------------------------- preview
 
-    async def async_preview(self, renames: Mapping[str, str]) -> dict[str, Any]:
+    async def async_preview(
+        self, renames: Mapping[str, str], *, already_renamed: bool = False
+    ) -> dict[str, Any]:
         """Search the configuration and remember the result for a later apply."""
-        preview = await async_collect(self.hass, renames)
+        preview = await async_collect(self.hass, renames, already_renamed=already_renamed)
         now = dt_util.utcnow()
         self._plans = {
             plan_id: (created, stored)
@@ -98,12 +120,21 @@ class RenameManager:
             preview = stored[1]
             if preview.problems:
                 raise _error("plan_has_problems")
-            result = await self._apply(preview.plan, include_uncertain, skip or {})
+            self._own_steps.clear()
+            result = await self._apply(
+                preview.plan, include_uncertain, skip or {}, preview.already_renamed
+            )
             del self._plans[plan_id]
+            if self.watcher is not None:
+                self.watcher.async_resolved(dict(preview.plan.renames))
             return result
 
     async def _apply(
-        self, plan: Plan, include_uncertain: bool, skip: Mapping[str, list[int]]
+        self,
+        plan: Plan,
+        include_uncertain: bool,
+        skip: Mapping[str, list[int]],
+        already_renamed: bool = False,
     ) -> dict[str, Any]:
         hass = self.hass
         config_dir = hass.config.config_dir
@@ -171,6 +202,7 @@ class RenameManager:
             "created": dt_util.utcnow().isoformat(),
             "status": backup.STATUS_IN_PROGRESS,
             "renames": dict(plan.renames),
+            "already_renamed": already_renamed,
             "places": places,
             "files": [
                 {
@@ -201,7 +233,7 @@ class RenameManager:
                 backup.restore_file(folder, config_dir, name)
 
         async def _roll_back(steps: list[tuple[str, str]]) -> None:
-            async_revert_steps(hass, steps)
+            async_revert_steps(hass, steps, self._note_own_step)
             await hass.async_add_executor_job(_restore_files)
             await self._finish(folder, manifest, backup.STATUS_ROLLED_BACK)
 
@@ -222,9 +254,13 @@ class RenameManager:
                 await _roll_back([])
                 raise _error("config_check_failed", errors="\n".join(new_errors[:5]))
 
-        # 4. Registry.
+        # 4. Registry. Nothing to do when the user renamed the entities already.
         try:
-            steps = async_rename_entities(hass, plan.renames)
+            steps = (
+                []
+                if already_renamed
+                else async_rename_entities(hass, plan.renames, self._note_own_step)
+            )
         except RegistryRenameError as err:
             await _roll_back(err.done)
             raise _error("rename_failed", detail=str(err)) from err
@@ -256,7 +292,8 @@ class RenameManager:
         places_left = plan.count() - places
         verified: bool | None = None
         if not set(plan.renames) & set(plan.renames.values()):
-            found = (await async_collect(hass, plan.renames)).plan.count()
+            again = await async_collect(hass, plan.renames, already_renamed=already_renamed)
+            found = again.plan.count()
             verified = found == places_left
             if not verified:
                 _LOGGER.warning(
@@ -272,6 +309,7 @@ class RenameManager:
         return {
             "job_id": job_id,
             "status": backup.STATUS_DONE,
+            "already_renamed": already_renamed,
             "places_changed": places,
             "places_left": places_left,
             "verified": verified,
@@ -347,13 +385,17 @@ class RenameManager:
                 await dashboard.async_save(original)
 
             steps = [tuple(step) for step in manifest.get("registry_steps", [])]
-            not_restored = async_revert_steps(hass, steps)
+            self._own_steps.clear()
+            not_restored = async_revert_steps(hass, steps, self._note_own_step)
 
             reload_state, reload_failed = (
                 await async_reload_all(hass) if files else (RELOAD_SKIPPED, [])
             )
             manifest["reload_after_undo"] = reload_state
             await self._finish(folder, manifest, backup.STATUS_UNDONE)
+            if manifest.get("already_renamed") and self.watcher is not None:
+                # The entities keep their new IDs, so the references are open again.
+                self.watcher.async_reopen(dict(manifest.get("renames", {})))
             return {
                 "job_id": job_id,
                 "status": backup.STATUS_UNDONE,
@@ -379,6 +421,7 @@ class RenameManager:
                     "created": m.get("created"),
                     "status": m.get("status"),
                     "renames": m.get("renames", {}),
+                    "already_renamed": m.get("already_renamed", False),
                     "places": m.get("places", 0),
                     "files": [f["name"] for f in m.get("files", [])],
                     "dashboards": [d["name"] for d in m.get("dashboards", [])],

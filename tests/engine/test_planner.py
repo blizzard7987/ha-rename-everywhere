@@ -64,6 +64,35 @@ def test_without_a_registry_only_the_shape_is_checked() -> None:
     assert _codes({"light.gone": "light.two"}, known=None) == []
 
 
+def _codes_after(renames: dict[str, str]) -> list[str]:
+    return [p.code for p in check_renames(renames, KNOWN, already_renamed=True)]
+
+
+def test_after_a_rename_the_new_id_exists_and_the_old_one_is_free() -> None:
+    assert _codes_after({"light.gone": "light.two"}) == []
+
+
+def test_after_a_rename_an_old_id_in_use_is_a_problem() -> None:
+    """Its references point at an entity again, they must not be redirected."""
+    assert _codes_after({"light.one": "light.two"}) == ["old_id_in_use"]
+
+
+def test_after_a_rename_the_entity_must_exist() -> None:
+    assert _codes_after({"light.gone": "light.nowhere"}) == ["target_missing"]
+
+
+def test_after_two_renames_both_old_ids_lead_to_the_same_entity() -> None:
+    renames = {"light.first_id": "light.two", "light.second_id": "light.two"}
+    assert _codes_after(renames) == []
+
+    text = "entity_id:\n  - light.first_id\n  - light.second_id\n"
+    plan = build_plan(
+        renames, [TextSource("a.yaml", text)], known_entity_ids=KNOWN, already_renamed=True
+    )
+    (change,) = plan.text_changes
+    assert apply_text_change(change, text) == "entity_id:\n  - light.two\n  - light.two\n"
+
+
 def test_plan_collects_findings_from_every_source() -> None:
     plan = build_plan(
         {"light.one": "light.ceiling", "sensor.room_kitchen": "sensor.kitchen"},

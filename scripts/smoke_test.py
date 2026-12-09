@@ -2,8 +2,9 @@
 
 Starts Home Assistant in an empty configuration folder with this integration linked
 in, creates a user, sets the integration up, and runs preview, apply and undo
-through the public API - the same way the panel will. The folder is thrown away
-afterwards.
+through the public API - the same way the panel will. Then it renames the entity
+the way Home Assistant's own dialog does and lets the repair update the places.
+The folder is thrown away afterwards.
 
 Run it with the Python of the environment Home Assistant is installed in:
 
@@ -23,12 +24,14 @@ and stops.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -274,6 +277,85 @@ async def sweep(client: Client, entities: list[dict[str, Any]]) -> None:
     print(f"Most places: {biggest[1]} ({biggest[0]})")
 
 
+async def our_repairs(client: Client) -> list[dict[str, Any]]:
+    issues = (await client.ws(type="repairs/list_issues"))["issues"]
+    return [issue for issue in issues if issue["domain"] == "rename_everywhere"]
+
+
+async def follow_up(client: Client, package: Path, macros: Path) -> None:
+    """Rename the way the entity settings dialog does and let the repair do the rest."""
+    print("Rename in Home Assistant itself")
+    started = time.monotonic()
+    await client.ws(type="config/entity_registry/update", entity_id=OLD, new_entity_id=NEW)
+    check(package.read_text(encoding="utf-8") == PACKAGE, "Home Assistant leaves the files alone")
+    check(await our_repairs(client) == [], "no repair straight away")
+
+    repairs: list[dict[str, Any]] = []
+    for _ in range(30):
+        repairs = await our_repairs(client)
+        if repairs:
+            break
+        await asyncio.sleep(1)
+    waited = time.monotonic() - started
+    check(len(repairs) == 1, f"one repair raised after {waited:.0f} seconds")
+    repair = repairs[0]
+    check(
+        repair["translation_placeholders"] == {"old": OLD, "new": NEW, "places": "6"},
+        f"repair names the six places ({repair['translation_placeholders']})",
+    )
+    check(repair["is_fixable"] is True, "repair offers to fix it")
+
+    print("Repair dialog")
+    status, form = await client.post(
+        "/api/repairs/issues/fix", {"handler": "rename_everywhere", "issue_id": repair["issue_id"]}
+    )
+    check(
+        status == 200 and form.get("step_id") == "confirm_partial",
+        f"dialog shows the summary ({form})",
+    )
+    check(form["description_placeholders"]["places"] == "6", "dialog names the six places")
+    status, done = await client.post(f"/api/repairs/issues/fix/{form['flow_id']}", {})
+    check(status == 200 and done.get("type") == "create_entry", f"dialog finished ({done})")
+    text = package.read_text(encoding="utf-8")
+    check(text == PACKAGE.replace(OLD, NEW).replace(f"is {NEW}", f"is {OLD}"), "package file")
+    check(macros.read_text(encoding="utf-8") == MACROS.replace(OLD, NEW), "macro file")
+    await asyncio.sleep(2)
+    check(await state(client, NEW) == "21", "sensor answers under its new ID")
+    check(await state(client, "sensor.double") == "42.0", "dependent sensor follows")
+    related = await client.ws(type="search/related", item_type="entity", item_id=NEW)
+    check("automation.smoke" in related.get("automation", []), "running automation uses the new ID")
+    dashboard = await client.ws(type="lovelace/config", url_path=None)
+    cards = dashboard["views"][0]["cards"]
+    check(cards[0]["entity"] == NEW and NEW in cards[1]["content"], "dashboard updated")
+    check(await our_repairs(client) == [], "repair is closed")
+    await asyncio.sleep(8)
+    check(await our_repairs(client) == [], "and stays closed, the comment is no reason for one")
+
+    print("Undo of the follow-up")
+    job = (await client.action("history"))["jobs"][0]
+    check(job["already_renamed"] is True, "run is listed as a follow-up")
+    undone = await client.action("undo", job_id=job["job_id"])
+    check(undone["status"] == "undone", "undo finished")
+    check(package.read_text(encoding="utf-8") == PACKAGE, "package file is back")
+    check(await state(client, NEW) == "21", "the entity keeps the ID it was given")
+    for _ in range(15):
+        repairs = await our_repairs(client)
+        if repairs:
+            break
+        await asyncio.sleep(1)
+    check(len(repairs) == 1, "the repair is open again")
+
+    print("Rename back")
+    await client.ws(type="config/entity_registry/update", entity_id=NEW, new_entity_id=OLD)
+    for _ in range(15):
+        repairs = await our_repairs(client)
+        if not repairs:
+            break
+        await asyncio.sleep(1)
+    check(repairs == [], "renaming back closes the repair")
+    check(await state(client, OLD) == "21", "sensor answers under its old ID again")
+
+
 async def run(
     config_dir: Path, process: subprocess.Popen[bytes], dashboards: dict[str, Any]
 ) -> None:
@@ -286,7 +368,13 @@ async def run(
         await client.onboard()
         await client.wait_until_running()
         version = (await client.get("/api/config"))["version"]
-        print(f"Home Assistant {version} is running")
+        print(f"Home Assistant {version} is running", flush=True)
+
+        # A port set in YAML counts as a trial. Unless it is confirmed, Home Assistant
+        # goes back to its default port after five minutes and restarts, which ends
+        # an instance nobody has opened in a browser yet. Older versions lack this.
+        with contextlib.suppress(RuntimeError):
+            await client.ws(type="http/config/promote")
 
         status, flow = await client.post(
             "/api/config/config_entries/flow", {"handler": "rename_everywhere"}
@@ -327,7 +415,7 @@ async def run(
             print()
             print(f"Demo instance is running: {BASE}/rename-everywhere")
             print("Sign in with user  smoke  and password  smoke-test-only")
-            print("Stop with Ctrl+C. The folder is thrown away afterwards.")
+            print("Stop with Ctrl+C. The folder is thrown away afterwards.", flush=True)
             await asyncio.Event().wait()
 
         check(await state(client, OLD) == "21", "sensor exists under its old ID")
@@ -386,6 +474,8 @@ async def run(
             "automation.smoke" in related.get("automation", []),
             "running automation uses the old ID again",
         )
+
+        await follow_up(client, package, macros)
 
     log = (config_dir / "home-assistant.log").read_text(encoding="utf-8", errors="replace")
     ours = [

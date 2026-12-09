@@ -23,12 +23,17 @@ class Preview:
     problems: tuple[Problem, ...]
     skipped_files: tuple[str, ...]
     dashboards_readable: bool
+    already_renamed: bool = False
+    """The entities carry their new IDs already, only the references are left."""
 
 
-async def async_collect(hass: HomeAssistant, renames: Mapping[str, str]) -> Preview:
+async def async_collect(
+    hass: HomeAssistant, renames: Mapping[str, str], *, already_renamed: bool = False
+) -> Preview:
     """Search the configuration. Nothing is changed.
 
-    Reading files and searching runs in an executor.
+    Reading files and searching runs in an executor. With ``already_renamed`` the
+    renames have happened in the registry and only the references are looked for.
     """
     registry = er.async_get(hass)
     in_registry = set(registry.entities)
@@ -38,19 +43,21 @@ async def async_collect(hass: HomeAssistant, renames: Mapping[str, str]) -> Prev
 
     def _work() -> tuple[Plan, list[str]]:
         sources, skipped = collect_text_sources(hass.config.config_dir)
-        return build_plan(renames, sources, dashboards, known), skipped
+        plan = build_plan(renames, sources, dashboards, known, already_renamed=already_renamed)
+        return plan, skipped
 
     plan, skipped = await hass.async_add_executor_job(_work)
 
     problems = list(plan.problems)
     # Entities defined in YAML without a unique ID exist as a state but cannot be
     # renamed through the registry.
-    problems.extend(
-        Problem("not_in_registry", old)
-        for old in renames
-        if old in known and old not in in_registry
-    )
-    return Preview(plan, tuple(problems), tuple(skipped), dashboards_readable)
+    if not already_renamed:
+        problems.extend(
+            Problem("not_in_registry", old)
+            for old in renames
+            if old in known and old not in in_registry
+        )
+    return Preview(plan, tuple(problems), tuple(skipped), dashboards_readable, already_renamed)
 
 
 def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
@@ -92,6 +99,7 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
     return {
         "plan_id": plan_id,
         "ok": not preview.problems,
+        "already_renamed": preview.already_renamed,
         "renames": dict(plan.renames),
         "problems": [
             {"code": p.code, "entity_id": p.entity_id, "detail": p.detail} for p in preview.problems

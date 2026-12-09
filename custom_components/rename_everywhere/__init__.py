@@ -11,16 +11,19 @@ from homeassistant.helpers.service import async_register_admin_service
 
 from .const import CONF_SHOW_IN_SIDEBAR, DOMAIN
 from .jobs import RenameManager
+from .watcher import RenameWatcher, async_forget
 
 SERVICE_PREVIEW = "preview"
 SERVICE_APPLY = "apply"
 SERVICE_UNDO = "undo"
 SERVICE_HISTORY = "history"
-SERVICES = (SERVICE_PREVIEW, SERVICE_APPLY, SERVICE_UNDO, SERVICE_HISTORY)
+SERVICE_PENDING = "pending"
+SERVICES = (SERVICE_PREVIEW, SERVICE_APPLY, SERVICE_UNDO, SERVICE_HISTORY, SERVICE_PENDING)
 
 ATTR_ENTITY_ID = "entity_id"
 ATTR_NEW_ENTITY_ID = "new_entity_id"
 ATTR_RENAMES = "renames"
+ATTR_ALREADY_RENAMED = "already_renamed"
 ATTR_PLAN_ID = "plan_id"
 ATTR_INCLUDE_UNCERTAIN = "include_uncertain"
 ATTR_SKIP = "skip"
@@ -32,6 +35,7 @@ PREVIEW_SCHEMA = vol.Schema(
         vol.Optional(ATTR_ENTITY_ID): cv.string,
         vol.Optional(ATTR_NEW_ENTITY_ID): cv.string,
         vol.Optional(ATTR_RENAMES): vol.Schema({cv.string: cv.string}),
+        vol.Optional(ATTR_ALREADY_RENAMED, default=False): cv.boolean,
     }
 )
 APPLY_SCHEMA = vol.Schema(
@@ -53,6 +57,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Rename Everywhere from a config entry."""
     manager = RenameManager(hass)
     hass.data[DOMAIN] = manager
+    watcher = RenameWatcher(hass, manager)
+    manager.watcher = watcher
+    await watcher.async_start()
+    entry.async_on_unload(watcher.async_stop)
 
     async def _preview(call: ServiceCall) -> ServiceResponse:
         renames = dict(call.data.get(ATTR_RENAMES) or {})
@@ -64,7 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             renames[call.data[ATTR_ENTITY_ID]] = call.data[ATTR_NEW_ENTITY_ID]
         if not renames:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="nothing_to_do")
-        return await manager.async_preview(renames)
+        return await manager.async_preview(renames, already_renamed=call.data[ATTR_ALREADY_RENAMED])
 
     async def _apply(call: ServiceCall) -> ServiceResponse:
         return await manager.async_apply(
@@ -79,11 +87,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _history(call: ServiceCall) -> ServiceResponse:
         return await manager.async_history()
 
+    async def _pending(call: ServiceCall) -> ServiceResponse:
+        return await watcher.async_pending()
+
     for name, handler, schema, response in (
         (SERVICE_PREVIEW, _preview, PREVIEW_SCHEMA, SupportsResponse.ONLY),
         (SERVICE_APPLY, _apply, APPLY_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_UNDO, _undo, UNDO_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_HISTORY, _history, vol.Schema({}), SupportsResponse.ONLY),
+        (SERVICE_PENDING, _pending, vol.Schema({}), SupportsResponse.ONLY),
     ):
         async_register_admin_service(
             hass, DOMAIN, name, handler, schema=schema, supports_response=response
@@ -115,3 +127,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         async_remove_panel(hass)
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Take the open repairs along when the integration is removed."""
+    await async_forget(hass)

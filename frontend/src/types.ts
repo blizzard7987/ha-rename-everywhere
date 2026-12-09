@@ -68,6 +68,8 @@ export interface Problem {
 export interface Preview {
   plan_id: string;
   ok: boolean;
+  /** The entities carry their new IDs already, only the places are left. */
+  already_renamed: boolean;
   renames: Record<string, string>;
   problems: Problem[];
   summary: {
@@ -87,6 +89,7 @@ export interface Preview {
 export interface ApplyResult {
   job_id: string;
   status: string;
+  already_renamed: boolean;
   places_changed: number;
   places_left: number;
   verified: boolean | null;
@@ -118,6 +121,14 @@ export interface Job {
   places: number;
   files: string[];
   dashboards: string[];
+}
+
+/** Entities renamed elsewhere in Home Assistant whose old IDs are still in use. */
+export interface PendingBatch {
+  id: string;
+  created: string;
+  renames: Record<string, string>;
+  places: Record<string, number>;
 }
 
 export interface ActionError {

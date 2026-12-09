@@ -37,6 +37,10 @@
         "renames": {
           "name": "Mehrere Umbenennungen",
           "description": "Paare aus bisheriger und neuer ID, um mehrere Umbenennungen auf einmal anzusehen."
+        },
+        "already_renamed": {
+          "name": "Schon umbenannt",
+          "description": "Die Entitäten tragen ihre neue ID bereits. Gesucht und geändert werden nur die Stellen, die noch die alte ID verwenden."
         }
       }
     },
@@ -75,6 +79,10 @@
     "history": {
       "name": "Bisherige Umbenennungen auflisten",
       "description": "Liefert jeden Lauf mit ID, Zeitpunkt, Zustand und den geänderten Quellen."
+    },
+    "pending": {
+      "name": "Offene Umbenennungen auflisten",
+      "description": "Liefert die Entitäten, die außerhalb von Rename Everywhere umbenannt wurden und deren alte ID noch an Stellen verwendet wird."
     }
   },
   "exceptions": {
@@ -113,6 +121,48 @@
     },
     "undo_conflict": {
       "message": "Es wurde nichts zurückgestellt, weil diese Quellen nach der Umbenennung bearbeitet wurden: {sources}. Mit force wird die Sicherung trotzdem zurückgespielt."
+    }
+  },
+  "issues": {
+    "follow_up_one": {
+      "title": "Alte Entitäts-ID wird noch verwendet: {old}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Stellen mit alter Entitäts-ID anpassen",
+            "description": "Außerhalb von Rename Everywhere umbenannt. In Klammern: die Stellen, die noch die alte ID verwenden.\n\n{renames}\n\nGefunden in: {sources}.\n\nMit der Bestätigung werden alle {places} Stellen auf die neue ID geändert. Vorher wird alles gesichert, danach prüft Home Assistant die Konfiguration. Die [Seite von Rename Everywhere]({page}) zeigt jede Stelle einzeln und kann den Lauf rückgängig machen."
+          },
+          "confirm_partial": {
+            "title": "Stellen mit alter Entitäts-ID anpassen",
+            "description": "Außerhalb von Rename Everywhere umbenannt. In Klammern: die Stellen, die noch die alte ID verwenden.\n\n{renames}\n\nGefunden in: {sources}.\n\nMit der Bestätigung werden alle {places} Stellen auf die neue ID geändert. Vorher wird alles gesichert, danach prüft Home Assistant die Konfiguration. Die [Seite von Rename Everywhere]({page}) zeigt jede Stelle einzeln und kann den Lauf rückgängig machen.\n\nHier nicht geändert, weil sie einen Blick brauchen: {uncertain} unsichere Stellen, etwa in Kommentaren, und {warnings} Stellen, die eine ID erst beim Ausführen zusammensetzen. Die Seite listet sie auf."
+          }
+        },
+        "abort": {
+          "nothing_left": "Keine Stelle verwendet die alte ID mehr, oder die ID ist wieder vergeben. Es gibt nichts anzupassen.",
+          "failed": "Das hat nicht geklappt. {error}",
+          "not_loaded": "Rename Everywhere ist nicht geladen. Bitte die Integration neu laden und noch einmal versuchen."
+        }
+      }
+    },
+    "follow_up_many": {
+      "title": "Alte Entitäts-IDs werden noch verwendet, nach {count} Umbenennungen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Stellen mit alter Entitäts-ID anpassen",
+            "description": "Außerhalb von Rename Everywhere umbenannt. In Klammern: die Stellen, die noch die alte ID verwenden.\n\n{renames}\n\nGefunden in: {sources}.\n\nMit der Bestätigung werden alle {places} Stellen auf die neue ID geändert. Vorher wird alles gesichert, danach prüft Home Assistant die Konfiguration. Die [Seite von Rename Everywhere]({page}) zeigt jede Stelle einzeln und kann den Lauf rückgängig machen."
+          },
+          "confirm_partial": {
+            "title": "Stellen mit alter Entitäts-ID anpassen",
+            "description": "Außerhalb von Rename Everywhere umbenannt. In Klammern: die Stellen, die noch die alte ID verwenden.\n\n{renames}\n\nGefunden in: {sources}.\n\nMit der Bestätigung werden alle {places} Stellen auf die neue ID geändert. Vorher wird alles gesichert, danach prüft Home Assistant die Konfiguration. Die [Seite von Rename Everywhere]({page}) zeigt jede Stelle einzeln und kann den Lauf rückgängig machen.\n\nHier nicht geändert, weil sie einen Blick brauchen: {uncertain} unsichere Stellen, etwa in Kommentaren, und {warnings} Stellen, die eine ID erst beim Ausführen zusammensetzen. Die Seite listet sie auf."
+          }
+        },
+        "abort": {
+          "nothing_left": "Keine Stelle verwendet die alte ID mehr, oder die ID ist wieder vergeben. Es gibt nichts anzupassen.",
+          "failed": "Das hat nicht geklappt. {error}",
+          "not_loaded": "Rename Everywhere ist nicht geladen. Bitte die Integration neu laden und noch einmal versuchen."
+        }
+      }
     }
   }
 }

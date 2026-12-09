@@ -10,6 +10,7 @@ import type {
   Finding,
   HomeAssistant,
   Job,
+  PendingBatch,
   Preview,
   Problem,
   Source,
@@ -18,12 +19,13 @@ import type {
 
 const DOMAIN = "rename_everywhere";
 const VISIBLE_PER_GROUP = 5;
+const VISIBLE_RENAMES = 5;
 // The list scrolls. More than this is quicker to find by typing than by scrolling.
 const MAX_OPTIONS = 60;
 const OBJECT_ID = /^(?!_)[a-z0-9_]+(?<!_)$/;
 
 type View = "form" | "preview" | "result";
-type Busy = "" | "search" | "apply" | "undo";
+type Busy = "" | "search" | "follow" | "apply" | "undo";
 
 interface Option {
   id: string;
@@ -72,6 +74,7 @@ export class RenameEverywherePanel extends LitElement {
 
   @state() private _result?: ApplyResult;
   @state() private _jobs: Job[] = [];
+  @state() private _pending: PendingBatch[] = [];
   @state() private _confirmUndo = "";
   @state() private _conflictJob = "";
 
@@ -101,6 +104,7 @@ export class RenameEverywherePanel extends LitElement {
     if (!this._loaded && this.hass) {
       this._loaded = true;
       void this._loadHistory();
+      void this._loadPending();
     }
     if (changed.has("_active")) {
       // Keep the entry the arrow keys moved to inside the visible part of the list.
@@ -131,6 +135,15 @@ export class RenameEverywherePanel extends LitElement {
       this._jobs = (await this._action<{ jobs: Job[] }>("history")).jobs;
     } catch {
       this._jobs = [];
+    }
+  }
+
+  /** Entities renamed elsewhere whose old IDs are still in use. Asking searches again. */
+  private async _loadPending(): Promise<void> {
+    try {
+      this._pending = (await this._action<{ batches: PendingBatch[] }>("pending")).batches;
+    } catch {
+      this._pending = [];
     }
   }
 
@@ -260,14 +273,26 @@ export class RenameEverywherePanel extends LitElement {
   private async _search(event?: Event): Promise<void> {
     event?.preventDefault();
     if (this._busy || !this._check().ok) return;
-    this._busy = "search";
+    await this._showPreview("search", {
+      entity_id: this._entityId,
+      new_entity_id: this._newId,
+    });
+  }
+
+  /** Preview the places of everything that was renamed elsewhere. */
+  private async _followUp(): Promise<void> {
+    if (this._busy || !this._pending.length) return;
+    const renames: Record<string, string> = {};
+    for (const batch of this._pending) Object.assign(renames, batch.renames);
+    await this._showPreview("follow", { renames, already_renamed: true });
+  }
+
+  private async _showPreview(busy: Busy, data: Record<string, unknown>): Promise<void> {
+    this._busy = busy;
     this._error = "";
     this._notice = "";
     try {
-      const preview = await this._action<Preview>("preview", {
-        entity_id: this._entityId,
-        new_entity_id: this._newId,
-      });
+      const preview = await this._action<Preview>("preview", data);
       const checked: Record<string, Set<number>> = {};
       for (const source of preview.sources) {
         checked[source.name] = new Set(
@@ -335,6 +360,7 @@ export class RenameEverywherePanel extends LitElement {
       this._view = "result";
       window.scrollTo({ top: 0 });
       void this._loadHistory();
+      void this._loadPending();
     } catch (err) {
       this._fail(err);
     } finally {
@@ -362,6 +388,7 @@ export class RenameEverywherePanel extends LitElement {
     } finally {
       this._busy = "";
       void this._loadHistory();
+      void this._loadPending();
     }
   }
 
@@ -452,12 +479,55 @@ export class RenameEverywherePanel extends LitElement {
         <div class="step">${t("step", { n: 1 })} · ${t("step_rename")}</div>
         <h1>${t("form_heading")}</h1>
       </div>
-      ${this._renderMessages()}
+      ${this._renderMessages()} ${this._renderPending()}
       <div class="columns">
         <form class="card form" @submit=${this._search}>
           ${this._entityId ? this._renderPicked() : this._renderPicker()}
         </form>
         ${this._renderRecent()}
+      </div>
+    `;
+  }
+
+  /** Old IDs that are still in use after a rename made elsewhere in Home Assistant. */
+  private _renderPending(): TemplateResult | typeof nothing {
+    const t = this._t;
+    const pairs = this._pending.flatMap((batch) =>
+      Object.entries(batch.renames).map(([oldId, newId]) => ({
+        oldId,
+        newId,
+        places: batch.places[oldId] ?? 0,
+      })),
+    );
+    if (!pairs.length) return nothing;
+    const places = pairs.reduce((sum, pair) => sum + pair.places, 0);
+    const hidden = pairs.length - VISIBLE_RENAMES;
+    return html`
+      <div class="note info" role="status">
+        <div class="body">
+          <strong>
+            ${places === 1 ? t("pending_heading_1") : t("pending_heading_n", { n: places })}
+          </strong>
+          <span>${t("pending_text")}</span>
+          <ul class="mono">
+            ${pairs
+              .slice(0, VISIBLE_RENAMES)
+              .map(
+                (pair) => html`<li>${pair.oldId} → ${pair.newId} (${pair.places})</li>`,
+              )}
+            ${hidden > 0 ? html`<li>${t("more_renames", { n: hidden })}</li>` : nothing}
+          </ul>
+          <div class="actions" style="justify-content:flex-start">
+            <button
+              type="button"
+              class="btn primary"
+              ?disabled=${!!this._busy}
+              @click=${this._followUp}
+            >
+              ${this._busy === "follow" ? t("searching") : t("pending_show")}
+            </button>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -745,23 +815,42 @@ export class RenameEverywherePanel extends LitElement {
   private _renderPreview(): TemplateResult {
     const t = this._t;
     const preview = this._preview!;
-    const [oldId, newId] = Object.entries(preview.renames)[0] ?? ["", ""];
+    const pairs = Object.entries(preview.renames);
+    const follow = preview.already_renamed;
     const summary = preview.summary;
     const warnings = preview.sources.flatMap((source) =>
       source.warnings.map((warning) => ({ source, warning })),
     );
     const selected = this._selected;
     const label =
-      selected === 0 ? t("apply_0") : selected === 1 ? t("apply_1") : t("apply_n", { n: selected });
+      selected === 1
+        ? t("apply_1")
+        : selected === 0 && !follow
+          ? t("apply_0")
+          : t("apply_n", { n: selected });
     return html`
       <div class="head">
         <div class="step">${t("step", { n: 2 })} · ${t("step_preview")}</div>
-        <h1>${summary.places ? t("preview_heading") : t("preview_nothing")}</h1>
-        <div class="rename">
-          <span class="tag old">${oldId}</span>
-          <span class="muted" style="display:flex">${iconArrow}</span>
-          <span class="tag new">${newId}</span>
-        </div>
+        <h1>
+          ${!summary.places
+            ? t("preview_nothing")
+            : follow
+              ? t("preview_heading_follow_up")
+              : t("preview_heading")}
+        </h1>
+        ${pairs.slice(0, VISIBLE_RENAMES).map(
+          ([oldId, newId]) =>
+            html`<div class="rename">
+              <span class="tag old">${oldId}</span>
+              <span class="muted" style="display:flex">${iconArrow}</span>
+              <span class="tag new">${newId}</span>
+            </div>`,
+        )}
+        ${pairs.length > VISIBLE_RENAMES
+          ? html`<span class="muted">
+              ${t("more_renames", { n: pairs.length - VISIBLE_RENAMES })}
+            </span>`
+          : nothing}
       </div>
       ${this._renderMessages()}
       ${preview.problems.length
@@ -795,7 +884,9 @@ export class RenameEverywherePanel extends LitElement {
                 >`
               : nothing}
           </div>`
-        : html`<p class="muted" style="margin:0">${t("nothing_text")}</p>`}
+        : follow
+          ? nothing
+          : html`<p class="muted" style="margin:0">${t("nothing_text")}</p>`}
       ${preview.sources.map((source) => this._renderGroup(source))}
       ${summary.action_calls
         ? html`<div class="note info" role="note">
@@ -835,7 +926,7 @@ export class RenameEverywherePanel extends LitElement {
           </p>`
         : nothing}
       <div class="footer">
-        <span class="muted">${t("footer_hint")}</span>
+        <span class="muted">${follow ? t("footer_hint_follow_up") : t("footer_hint")}</span>
         <span class="actions">
           <button
             type="button"
@@ -851,7 +942,7 @@ export class RenameEverywherePanel extends LitElement {
           <button
             type="button"
             class="btn primary"
-            ?disabled=${!preview.ok || !!this._busy}
+            ?disabled=${!preview.ok || !!this._busy || (follow && selected === 0)}
             @click=${this._apply}
           >
             ${this._busy === "apply" ? t("applying") : label}
@@ -927,7 +1018,7 @@ export class RenameEverywherePanel extends LitElement {
               </div>`
             : nothing}
           <div class="card panel-body">
-            <span>${t("undo_text")}</span>
+            <span>${result.already_renamed ? t("undo_text_follow_up") : t("undo_text")}</span>
             <div class="actions">
               <button
                 type="button"

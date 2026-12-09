@@ -12,6 +12,10 @@ preview:
       example: '{"light.one": "light.kitchen", "light.two": "light.hall"}'
       selector:
         object:
+    already_renamed:
+      default: false
+      selector:
+        boolean:
 
 apply:
   fields:
@@ -42,3 +46,5 @@ undo:
         boolean:
 
 history:
+
+pending:

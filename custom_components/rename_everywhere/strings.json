@@ -37,6 +37,10 @@
         "renames": {
           "name": "Several renames",
           "description": "Pairs of current ID and new ID, to preview several renames at once."
+        },
+        "already_renamed": {
+          "name": "Already renamed",
+          "description": "The entities carry their new IDs already. Only the places that still use the old IDs are searched and changed."
         }
       }
     },
@@ -75,6 +79,10 @@
     "history": {
       "name": "List past renames",
       "description": "Returns every run with its ID, time, state and the sources it changed."
+    },
+    "pending": {
+      "name": "List renames waiting for an update",
+      "description": "Returns the entities that were renamed outside Rename Everywhere and still have places using their old ID."
     }
   },
   "exceptions": {
@@ -113,6 +121,48 @@
     },
     "undo_conflict": {
       "message": "Nothing was put back, because these were edited after the rename: {sources}. Use force to restore the backup anyway."
+    }
+  },
+  "issues": {
+    "follow_up_one": {
+      "title": "Old entity ID still in use: {old}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Update the places that use an old entity ID",
+            "description": "Renamed outside Rename Everywhere. In brackets: the places that still use the old ID.\n\n{renames}\n\nFound in: {sources}.\n\nConfirm to change all {places} places to the new ID. Everything is backed up first, and Home Assistant checks the configuration afterwards. The [Rename Everywhere page]({page}) shows every place and can undo the run."
+          },
+          "confirm_partial": {
+            "title": "Update the places that use an old entity ID",
+            "description": "Renamed outside Rename Everywhere. In brackets: the places that still use the old ID.\n\n{renames}\n\nFound in: {sources}.\n\nConfirm to change all {places} places to the new ID. Everything is backed up first, and Home Assistant checks the configuration afterwards. The [Rename Everywhere page]({page}) shows every place and can undo the run.\n\nNot changed here, because they need a look: {uncertain} uncertain places, such as comments, and {warnings} places that build an ID while they run. The page lists them."
+          }
+        },
+        "abort": {
+          "nothing_left": "No place uses the old ID any more, or the ID is in use again. There is nothing to update.",
+          "failed": "That did not work. {error}",
+          "not_loaded": "Rename Everywhere is not loaded. Reload the integration and try again."
+        }
+      }
+    },
+    "follow_up_many": {
+      "title": "Old entity IDs still in use after {count} renames",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Update the places that use an old entity ID",
+            "description": "Renamed outside Rename Everywhere. In brackets: the places that still use the old ID.\n\n{renames}\n\nFound in: {sources}.\n\nConfirm to change all {places} places to the new ID. Everything is backed up first, and Home Assistant checks the configuration afterwards. The [Rename Everywhere page]({page}) shows every place and can undo the run."
+          },
+          "confirm_partial": {
+            "title": "Update the places that use an old entity ID",
+            "description": "Renamed outside Rename Everywhere. In brackets: the places that still use the old ID.\n\n{renames}\n\nFound in: {sources}.\n\nConfirm to change all {places} places to the new ID. Everything is backed up first, and Home Assistant checks the configuration afterwards. The [Rename Everywhere page]({page}) shows every place and can undo the run.\n\nNot changed here, because they need a look: {uncertain} uncertain places, such as comments, and {warnings} places that build an ID while they run. The page lists them."
+          }
+        },
+        "abort": {
+          "nothing_left": "No place uses the old ID any more, or the ID is in use again. There is nothing to update.",
+          "failed": "That did not work. {error}",
+          "not_loaded": "Rename Everywhere is not loaded. Reload the integration and try again."
+        }
+      }
     }
   }
 }

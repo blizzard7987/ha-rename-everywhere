@@ -112,6 +112,21 @@ const en = {
   coffee_text: "Did it save you an evening?",
   coffee_link: "Buy me a coffee",
   error_heading: "That did not work",
+
+  pending_heading_1: "1 place still uses an old ID",
+  pending_heading_n: "{n} places still use an old ID",
+  pending_text:
+    "Renamed in Home Assistant itself. Files and dashboards still name the old ID.",
+  pending_show: "Show the places",
+  more_renames: "and {n} more",
+  preview_heading_follow_up: "These places still use the old ID",
+  footer_hint_follow_up:
+    "The new ID is in place already. Everything is backed up first, then Home Assistant checks the configuration.",
+  undo_text_follow_up:
+    "Not right after all? Undo puts every place back. The new ID stays.",
+  problem_old_id_in_use:
+    "{id} is in use again. Places that name it point at an entity and are left alone.",
+  problem_target_missing: "{detail} no longer exists.",
 };
 
 type Texts = typeof en;
@@ -230,6 +245,21 @@ const de: Texts = {
   coffee_text: "Hat es dir einen Abend erspart?",
   coffee_link: "Einen Kaffee spendieren",
   error_heading: "Das hat nicht geklappt",
+
+  pending_heading_1: "1 Stelle verwendet noch eine alte ID",
+  pending_heading_n: "{n} Stellen verwenden noch eine alte ID",
+  pending_text:
+    "In Home Assistant selbst umbenannt. Dateien und Dashboards nennen noch die alte ID.",
+  pending_show: "Stellen ansehen",
+  more_renames: "und {n} weitere",
+  preview_heading_follow_up: "Diese Stellen verwenden noch die alte ID",
+  footer_hint_follow_up:
+    "Die neue ID gilt bereits. Vor dem Ändern wird alles gesichert, danach prüft Home Assistant die Konfiguration.",
+  undo_text_follow_up:
+    "Doch nicht richtig? Rückgängig stellt jede Stelle wieder her. Die neue ID bleibt.",
+  problem_old_id_in_use:
+    "{id} ist wieder vergeben. Stellen, die sie nennen, zeigen auf eine Entität und bleiben, wie sie sind.",
+  problem_target_missing: "{detail} gibt es nicht mehr.",
 };
 
 export type TextKey = keyof Texts;
