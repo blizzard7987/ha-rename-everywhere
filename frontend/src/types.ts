@@ -53,10 +53,28 @@ export interface Warning {
 
 export interface Source {
   name: string;
-  kind: "file" | "dashboard";
+  kind: "file" | "dashboard" | "helper" | "energy" | "person";
+  /** The name a helper, a person or a dashboard was given. Empty for the rest. */
+  title: string;
   findings: Finding[];
   warnings: Warning[];
   action_calls: number;
+}
+
+/** A setting of another integration that holds an old ID. It is never changed. */
+export interface Notice {
+  domain: string;
+  integration: string;
+  title: string;
+  entity_ids: string[];
+  places: number;
+}
+
+/** A helper, the energy settings or a person. */
+export interface SettingRef {
+  name: string;
+  kind: "helper" | "energy" | "person";
+  title: string;
 }
 
 export interface Problem {
@@ -80,8 +98,10 @@ export interface Preview {
     warnings: number;
     action_calls: number;
     sources: number;
+    notices: number;
   };
   sources: Source[];
+  notices: Notice[];
   skipped_files: string[];
   dashboards_readable: boolean;
 }
@@ -96,6 +116,10 @@ export interface ApplyResult {
   warnings: number;
   files_changed: string[];
   dashboards_changed: string[];
+  settings_changed: SettingRef[];
+  /** The settings the integration wrote itself. Home Assistant followed in the rest. */
+  settings_written: string[];
+  notices_left: Notice[] | null;
   entities_renamed: [string, string][];
   reload: "ok" | "failed" | "skipped";
   reload_failed: string[];
@@ -107,6 +131,7 @@ export interface UndoResult {
   status: string;
   files_restored: string[];
   dashboards_restored: string[];
+  settings_restored: SettingRef[];
   entities_not_restored: [string, string][];
   reload: "ok" | "failed" | "skipped";
   reload_failed: string[];
@@ -121,6 +146,7 @@ export interface Job {
   places: number;
   files: string[];
   dashboards: string[];
+  settings: SettingRef[];
 }
 
 /** Entities renamed elsewhere in Home Assistant whose old IDs are still in use. */

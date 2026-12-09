@@ -59,6 +59,7 @@ homeassistant:
 http:
   server_port: {PORT}
 frontend:
+energy:
 """
 PACKAGE = """\
 # The sensor below is sensor.old_name
@@ -356,6 +357,136 @@ async def follow_up(client: Client, package: Path, macros: Path) -> None:
     check(await state(client, OLD) == "21", "sensor answers under its old ID again")
 
 
+async def make_helper(client: Client, handler: str, kind: str | None, data: dict[str, Any]) -> None:
+    """Make a helper the way the interface does: through its set-up dialog."""
+    path = "/api/config/config_entries/flow"
+    status, flow = await client.post(path, {"handler": handler})
+    if status == 200 and flow.get("type") == "menu" and kind is not None:
+        status, flow = await client.post(f"{path}/{flow['flow_id']}", {"next_step_id": kind})
+    if status == 200 and flow.get("type") == "form":
+        status, flow = await client.post(f"{path}/{flow['flow_id']}", data)
+    check(
+        status == 200 and flow.get("type") == "create_entry",
+        f"helper made: {data['name']} ({handler})",
+    )
+
+
+async def until(read: Any, wanted: Any, seconds: int = 20) -> Any:
+    """Wait until a value read from Home Assistant is the wanted one."""
+    found = await read()
+    for _ in range(seconds):
+        if found == wanted:
+            break
+        await asyncio.sleep(1)
+        found = await read()
+    return found
+
+
+async def settings(client: Client) -> None:
+    """Helpers made in the interface and the energy settings."""
+    print("Helpers and energy settings")
+    await make_helper(
+        client,
+        "group",
+        "sensor",
+        {"name": "Smoke group", "entities": [OLD, "sensor.double"], "type": "mean"},
+    )
+    await make_helper(
+        client,
+        "template",
+        "sensor",
+        {"name": "Smoke copy", "state": "{{ states('" + OLD + "') }}"},
+    )
+    await make_helper(
+        client, "threshold", None, {"name": "Smoke warm", "entity_id": OLD, "upper": 20}
+    )
+    await client.ws(type="energy/save_prefs", device_consumption=[{"stat_consumption": OLD}])
+
+    async def members() -> list[str]:
+        found = await client.get("/api/states/sensor.smoke_group")
+        return sorted(found["attributes"].get("entity_id", [])) if found else []
+
+    async def consumption() -> list[str]:
+        prefs = await client.ws(type="energy/get_prefs")
+        return [device["stat_consumption"] for device in prefs["device_consumption"]]
+
+    async def group_state() -> str | None:
+        return await state(client, "sensor.smoke_group")
+
+    async def copy_state() -> str | None:
+        return await state(client, "sensor.smoke_copy")
+
+    async def warm_state() -> str | None:
+        return await state(client, "binary_sensor.smoke_warm")
+
+    check(await until(group_state, "31.5") == "31.5", "group helper works")
+    check(await until(copy_state, "21") == "21", "template helper works")
+    check(await until(warm_state, "on") == "on", "threshold helper works")
+
+    preview = await client.action("preview", entity_id=OLD, new_entity_id=NEW)
+    found = sorted(
+        (source["kind"], source["title"])
+        for source in preview["sources"]
+        if source["kind"] not in ("file", "dashboard")
+    )
+    wanted = [
+        ("energy", ""),
+        ("helper", "Smoke copy"),
+        ("helper", "Smoke group"),
+        ("helper", "Smoke warm"),
+    ]
+    check(found == wanted, f"preview lists the three helpers and the energy settings ({found})")
+    check(preview["summary"]["places"] == 11, f"11 places ({preview['summary']['places']})")
+
+    applied = await client.action("apply", plan_id=preview["plan_id"])
+    check(applied["status"] == "done", "apply finished")
+    check(applied["places_changed"] == 10, f"10 places changed ({applied['places_changed']})")
+    titles = {
+        entry["name"]: entry["title"] or entry["kind"] for entry in applied["settings_changed"]
+    }
+    written = sorted(titles[name] for name in applied["settings_written"])
+    check(
+        written == ["Smoke copy", "Smoke group", "energy"],
+        f"written by the integration: group, template, energy; not the threshold ({written})",
+    )
+    check(applied["verified"] is True, "second search finds nothing but the comment")
+    check(
+        await until(members, sorted([NEW, "sensor.double"])) == sorted([NEW, "sensor.double"]),
+        "group helper has the new member",
+    )
+    check(await until(group_state, "31.5") == "31.5", "group helper still works")
+    check(await until(copy_state, "21") == "21", "template helper still works")
+    check(await until(warm_state, "on") == "on", "threshold helper still works")
+    check(await consumption() == [NEW], "energy settings use the new ID")
+
+    undone = await client.action("undo", job_id=applied["job_id"])
+    check(undone["status"] == "undone", "undo finished")
+    check(len(undone["settings_restored"]) == 4, "undo names the four settings")
+    check(
+        await until(members, sorted([OLD, "sensor.double"])) == sorted([OLD, "sensor.double"]),
+        "group helper has the old member again",
+    )
+    check(await until(group_state, "31.5") == "31.5", "group helper still works")
+    check(await until(copy_state, "21") == "21", "template helper still works")
+    check(await until(warm_state, "on") == "on", "threshold helper still works")
+    check(await consumption() == [OLD], "energy settings are back")
+    check(await state(client, OLD) == "21", "sensor answers under its old ID again")
+
+    print("Rename in Home Assistant itself, with helpers")
+    await client.ws(type="config/entity_registry/update", entity_id=OLD, new_entity_id=NEW)
+
+    async def places() -> str | None:
+        repairs = await our_repairs(client)
+        return repairs[0]["translation_placeholders"]["places"] if repairs else None
+
+    # Six in the files and the dashboard, the group, the template and the energy
+    # settings. Home Assistant has followed in the threshold helper itself.
+    check(await until(places, "9") == "9", "repair counts nine places, the threshold is not one")
+    check(await until(warm_state, "on") == "on", "threshold helper works without us")
+    await client.ws(type="config/entity_registry/update", entity_id=NEW, new_entity_id=OLD)
+    check(await until(places, None) is None, "renaming back closes the repair")
+
+
 async def run(
     config_dir: Path, process: subprocess.Popen[bytes], dashboards: dict[str, Any]
 ) -> None:
@@ -476,6 +607,8 @@ async def run(
         )
 
         await follow_up(client, package, macros)
+        if not DEMO:
+            await settings(client)
 
     log = (config_dir / "home-assistant.log").read_text(encoding="utf-8", errors="replace")
     ours = [

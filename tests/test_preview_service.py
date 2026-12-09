@@ -84,6 +84,7 @@ async def test_preview_lists_every_place(hass: HomeAssistant, setup: None) -> No
         "warnings": 0,
         "action_calls": 0,
         "sources": 3,
+        "notices": 0,
     }
     names = {source["name"]: source["kind"] for source in result["sources"]}
     assert names == {

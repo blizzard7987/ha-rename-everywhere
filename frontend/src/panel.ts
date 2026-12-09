@@ -10,6 +10,7 @@ import type {
   Finding,
   HomeAssistant,
   Job,
+  Notice,
   PendingBatch,
   Preview,
   Problem,
@@ -717,6 +718,9 @@ export class RenameEverywherePanel extends LitElement {
   private _sourceTitle(source: Source): string {
     if (source.kind === "file") return source.name;
     const t = this._t;
+    if (source.kind === "energy") return t("energy_settings");
+    if (source.kind === "helper") return `${t("helper")} · ${source.title}`;
+    if (source.kind === "person") return `${t("person")} · ${source.title}`;
     const path = source.name.slice("dashboard:".length);
     const title = this.hass.panels[path]?.title;
     return `${t("dashboard")} · ${title || (path === "lovelace" ? t("dashboard_default") : path)}`;
@@ -917,6 +921,18 @@ export class RenameEverywherePanel extends LitElement {
             </div>
           </div>`
         : nothing}
+      ${preview.notices.length
+        ? html`<div class="note" role="note">
+            ${iconWarn}
+            <div class="body">
+              <strong>${t("notices_heading")}</strong>
+              <span>${t("notices_text")}</span>
+              <ul>
+                ${preview.notices.map((notice) => this._renderNotice(notice))}
+              </ul>
+            </div>
+          </div>`
+        : nothing}
       ${!preview.dashboards_readable
         ? html`<p class="muted" style="margin:0">${t("dashboards_unreadable")}</p>`
         : nothing}
@@ -957,9 +973,10 @@ export class RenameEverywherePanel extends LitElement {
     const result = this._result!;
     const changed = result.places_changed;
     const newIds = Object.values(this._preview?.renames ?? {});
-    const left = result.places_left + result.warnings;
+    const left = result.places_left + result.warnings + (result.notices_left?.length ?? 0);
     const lines: { ok: boolean; text: string }[] = [];
-    if (result.files_changed.length || result.dashboards_changed.length) {
+    const settings = result.settings_changed.length;
+    if (result.files_changed.length || result.dashboards_changed.length || settings) {
       lines.push({ ok: true, text: t("ok_backup") });
       const files = result.files_changed.length;
       const dashboards = result.dashboards_changed.length;
@@ -970,8 +987,13 @@ export class RenameEverywherePanel extends LitElement {
             ? t("dashboards_1")
             : t("dashboards_n", { n: dashboards })
           : "",
+        settings ? (settings === 1 ? t("settings_1") : t("settings_n", { n: settings })) : "",
       ].filter(Boolean);
-      lines.push({ ok: true, text: t("ok_changed", { what: parts.join(t("and")) }) });
+      const what =
+        parts.length > 2
+          ? `${parts.slice(0, -1).join(", ")}${t("and")}${parts[parts.length - 1]}`
+          : parts.join(t("and"));
+      lines.push({ ok: true, text: t("ok_changed", { what }) });
     }
     if (result.files_changed.length) lines.push({ ok: true, text: t("ok_config") });
     if (result.entities_renamed.length) lines.push({ ok: true, text: t("ok_renamed") });
@@ -1068,7 +1090,15 @@ export class RenameEverywherePanel extends LitElement {
         );
       }
     }
+    for (const notice of this._result?.notices_left ?? []) items.push(this._renderNotice(notice));
     return items.length ? html`<ul>${items.slice(0, 12)}</ul>` : nothing;
+  }
+
+  private _renderNotice(notice: Notice): TemplateResult {
+    return html`<li>
+      ${notice.integration} · ${notice.title}<br />
+      <span class="mono">${notice.entity_ids.join(", ")}</span>
+    </li>`;
   }
 }
 

@@ -310,9 +310,10 @@ async def test_the_dialog_updates_the_places_and_closes_the_repair(
     assert form["description_placeholders"] == {
         "renames": f"- `{OLD}` → `{NEW}` ({PLACES})",
         "places": str(PLACES),
-        "sources": f"`{MACRO_FILE}`, `{PACKAGE_FILE}`, `dashboard:lovelace`",
+        "sources": f"`{MACRO_FILE}`, `{PACKAGE_FILE}`, the default dashboard",
         "uncertain": "1",
         "warnings": "0",
+        "notices": "0",
         "page": PANEL_URL,
     }
     assert done["type"] == "create_entry"

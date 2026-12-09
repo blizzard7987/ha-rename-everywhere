@@ -70,22 +70,53 @@ class FollowUpRepairFlow(RepairsFlow):
             return self.async_abort(reason="nothing_left")
 
         self._plan_id = response["plan_id"]
-        left = summary["uncertain"] or summary["warnings"]
+        left = summary["uncertain"] or summary["warnings"] or summary["notices"]
         return self.async_show_form(
             step_id="confirm_partial" if left else "confirm",
             data_schema=vol.Schema({}),
-            description_placeholders=_placeholders(response, places),
+            description_placeholders=_placeholders(response, places, self.hass.config.language),
         )
 
 
-def _placeholders(response: dict[str, Any], places: int) -> dict[str, str]:
+# The dialog text comes from the translations, the names of the places in it
+# are built here.
+_WORDS = {
+    "en": {
+        "dashboard": "dashboard “{title}”",
+        "dashboard_default": "the default dashboard",
+        "helper": "helper “{title}”",
+        "energy": "the energy settings",
+        "person": "person “{title}”",
+    },
+    "de": {
+        "dashboard": "Dashboard „{title}“",
+        "dashboard_default": "Standard-Dashboard",
+        "helper": "Helfer „{title}“",
+        "energy": "Energie-Einstellungen",
+        "person": "Person „{title}“",
+    },
+}
+
+
+def _source_label(source: dict[str, Any], language: str) -> str:
+    """Name a place the way a reader of the dialog knows it."""
+    kind, title = source["kind"], source.get("title") or ""
+    if kind == "file":
+        return f"`{source['name']}`"
+    words = _WORDS.get(language.split("-")[0].lower(), _WORDS["en"])
+    if kind == "dashboard" and not title:
+        return words["dashboard_default"]
+    return words.get(kind, "{title}").format(title=title)
+
+
+def _placeholders(response: dict[str, Any], places: int, language: str) -> dict[str, str]:
     """Numbers and lists for the dialog text."""
     per_rename: dict[str, int] = {}
     sources: list[str] = []
     for source in response["sources"]:
         found = [f for f in source["findings"] if f["confidence"] != "uncertain"]
         if found:
-            sources.append(source["name"])
+            sources.append(_source_label(source, language))
         for finding in found:
             per_rename[finding["old"]] = per_rename.get(finding["old"], 0) + 1
 
@@ -96,7 +127,7 @@ def _placeholders(response: dict[str, Any], places: int) -> dict[str, str]:
     ]
     if len(lines) > MAX_LISTED:
         lines = [*lines[:MAX_LISTED], f"- … (+{len(lines) - MAX_LISTED})"]
-    listed = [f"`{name}`" for name in sources[:MAX_LISTED]]
+    listed = sources[:MAX_LISTED]
     if len(sources) > MAX_LISTED:
         listed.append(f"… (+{len(sources) - MAX_LISTED})")
 
@@ -107,6 +138,7 @@ def _placeholders(response: dict[str, Any], places: int) -> dict[str, str]:
         "sources": ", ".join(listed),
         "uncertain": str(summary["uncertain"]),
         "warnings": str(summary["warnings"]),
+        "notices": str(summary["notices"]),
         "page": PANEL_URL,
     }
 

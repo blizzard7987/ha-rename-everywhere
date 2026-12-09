@@ -99,7 +99,7 @@
       "message": "The preview reported problems with the new IDs. Fix them and run the preview again."
     },
     "source_changed": {
-      "message": "Nothing was changed, because a file or dashboard was edited after the preview: {source}. Run the preview again."
+      "message": "Nothing was changed, because a file, a dashboard or a setting was edited after the preview: {source}. Run the preview again."
     },
     "write_failed": {
       "message": "A file could not be written, everything was put back: {detail}"
@@ -112,6 +112,9 @@
     },
     "dashboard_failed": {
       "message": "A dashboard could not be saved, everything was put back: {detail}"
+    },
+    "setting_failed": {
+      "message": "A helper, the energy settings or a person could not be saved, everything was put back: {detail}"
     },
     "unknown_job": {
       "message": "There is no run with this ID."
@@ -134,7 +137,7 @@
           },
           "confirm_partial": {
             "title": "Update the places that use an old entity ID",
-            "description": "Renamed outside Rename Everywhere. In brackets: the places that still use the old ID.\n\n{renames}\n\nFound in: {sources}.\n\nConfirm to change all {places} places to the new ID. Everything is backed up first, and Home Assistant checks the configuration afterwards. The [Rename Everywhere page]({page}) shows every place and can undo the run.\n\nNot changed here, because they need a look: {uncertain} uncertain places, such as comments, and {warnings} places that build an ID while they run. The page lists them."
+            "description": "Renamed outside Rename Everywhere. In brackets: the places that still use the old ID.\n\n{renames}\n\nFound in: {sources}.\n\nConfirm to change all {places} places to the new ID. Everything is backed up first, and Home Assistant checks the configuration afterwards. The [Rename Everywhere page]({page}) shows every place and can undo the run.\n\nNot changed here, because they need a look: {uncertain} uncertain places, such as comments, {warnings} places that build an ID while they run, and {notices} settings of other integrations. The page lists them."
           }
         },
         "abort": {
@@ -154,7 +157,7 @@
           },
           "confirm_partial": {
             "title": "Update the places that use an old entity ID",
-            "description": "Renamed outside Rename Everywhere. In brackets: the places that still use the old ID.\n\n{renames}\n\nFound in: {sources}.\n\nConfirm to change all {places} places to the new ID. Everything is backed up first, and Home Assistant checks the configuration afterwards. The [Rename Everywhere page]({page}) shows every place and can undo the run.\n\nNot changed here, because they need a look: {uncertain} uncertain places, such as comments, and {warnings} places that build an ID while they run. The page lists them."
+            "description": "Renamed outside Rename Everywhere. In brackets: the places that still use the old ID.\n\n{renames}\n\nFound in: {sources}.\n\nConfirm to change all {places} places to the new ID. Everything is backed up first, and Home Assistant checks the configuration afterwards. The [Rename Everywhere page]({page}) shows every place and can undo the run.\n\nNot changed here, because they need a look: {uncertain} uncertain places, such as comments, {warnings} places that build an ID while they run, and {notices} settings of other integrations. The page lists them."
           }
         },
         "abort": {

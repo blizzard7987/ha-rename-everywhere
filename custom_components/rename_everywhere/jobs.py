@@ -8,7 +8,9 @@ Applying follows a fixed order and can put everything back at every step:
 3. Write the files, then run Home Assistant's configuration check. New errors
    put the files back.
 4. Rename the entities in the registry.
-5. Save the dashboards.
+5. Save the dashboards, then the helpers, the energy settings and the persons.
+   Home Assistant follows a rename in some of these by itself, so they are
+   read again here and only what still holds an old ID is written.
 6. Reload.
 
 A run can also follow a rename the user made elsewhere. Then step 4 has happened
@@ -32,6 +34,12 @@ from homeassistant.util import dt as dt_util
 from .adapters import backup
 from .adapters.lovelace import async_get_storage_dashboards, async_load_dashboard
 from .adapters.registry import RegistryRenameError, async_rename_entities, async_revert_steps
+from .adapters.settings import (
+    Setting,
+    async_load_setting,
+    async_save_setting,
+    is_setting,
+)
 from .adapters.system import RELOAD_OK, RELOAD_SKIPPED, async_config_errors, async_reload_all
 from .const import DOMAIN
 from .engine.planner import (
@@ -43,13 +51,19 @@ from .engine.planner import (
     text_digest,
     tree_digest,
 )
-from .engine.rewrite import SourceChangedError
-from .preview import Preview, as_response, async_collect
+from .engine.rewrite import SourceChangedError, apply_tree_findings
+from .engine.scan import scan_tree
+from .preview import Preview, as_response, async_collect, notice_as_dict
 
 if TYPE_CHECKING:
     from .watcher import RenameWatcher
 
 _LOGGER = logging.getLogger(__name__)
+
+SETTINGS_GROUP = "settings"
+# Renaming back right after a rename can find the old ID still on its way out.
+REVERT_TRIES = 10
+REVERT_PAUSE = 0.2
 
 PLAN_LIFETIME = timedelta(hours=24)
 MAX_PLANS = 20
@@ -171,8 +185,26 @@ class RenameManager:
 
         dashboards = async_get_storage_dashboards(hass) or {}
         boards: dict[str, tuple[Any, Any, Any]] = {}
+        # Settings: the state before the run and the places chosen in it.
+        settings: dict[str, tuple[Setting, set[tuple[Any, ...]]]] = {}
         for change in plan.tree_changes:
             if not change.findings:
+                continue
+            if is_setting(change.name):
+                setting = await async_load_setting(hass, change.name)
+                if setting is None or tree_digest(setting.data) != change.digest:
+                    raise _error("source_changed", source=change.name)
+                chosen = select(
+                    change.findings,
+                    include_uncertain=include_uncertain,
+                    skip=_skip_keys(change.name, change.findings),
+                )
+                if chosen:
+                    settings[change.name] = (
+                        setting,
+                        {(finding_key(f), f.old) for f in chosen},
+                    )
+                    places += len(chosen)
                 continue
             dashboard = dashboards.get(change.name)
             current = await async_load_dashboard(dashboard) if dashboard is not None else None
@@ -216,6 +248,16 @@ class RenameManager:
                 {"name": name, "before": tree_digest(before), "after": tree_digest(after)}
                 for name, (_, before, after) in boards.items()
             ],
+            "settings": [
+                {
+                    "name": name,
+                    "kind": setting.kind,
+                    "title": setting.title,
+                    "before": tree_digest(setting.data),
+                    "after": None,
+                }
+                for name, (setting, _) in settings.items()
+            ],
             "registry_steps": [],
         }
 
@@ -225,6 +267,8 @@ class RenameManager:
                 backup.backup_file(folder, config_dir, name)
             for index, (name, (_, before, _after)) in enumerate(boards.items()):
                 backup.backup_data(folder, index, name, before)
+            for index, (name, (setting, _)) in enumerate(settings.items()):
+                backup.backup_data(folder, index, name, setting.data, SETTINGS_GROUP)
 
         await hass.async_add_executor_job(_prepare)
 
@@ -233,7 +277,18 @@ class RenameManager:
                 backup.restore_file(folder, config_dir, name)
 
         async def _roll_back(steps: list[tuple[str, str]]) -> None:
-            async_revert_steps(hass, steps, self._note_own_step)
+            stuck = async_revert_steps(hass, steps, self._note_own_step)
+            for _ in range(REVERT_TRIES):
+                if not stuck:
+                    break
+                await asyncio.sleep(REVERT_PAUSE)
+                stuck = async_revert_steps(hass, list(reversed(stuck)), self._note_own_step)
+            if stuck:
+                _LOGGER.error("Could not rename back during roll back: %s", stuck)
+                manifest["entities_not_restored"] = [list(step) for step in stuck]
+            await self._restore_settings(
+                {name: setting.data for name, (setting, _) in settings.items()}
+            )
             await hass.async_add_executor_job(_restore_files)
             await self._finish(folder, manifest, backup.STATUS_ROLLED_BACK)
 
@@ -281,6 +336,34 @@ class RenameManager:
             await _roll_back(steps)
             raise _error("dashboard_failed", detail=str(err)) from err
 
+        # Helpers, energy, persons. Home Assistant may have followed the rename
+        # in some of them just now; what it did is left alone.
+        written: list[str] = []
+        try:
+            if settings:
+                await asyncio.sleep(0)
+            for name, (_, chosen) in settings.items():
+                current = await async_load_setting(hass, name)
+                if current is None:
+                    raise LookupError(f"{name} is gone")
+                todo = [
+                    finding
+                    for finding in scan_tree(current.data, plan.renames)
+                    if (finding_key(finding), finding.old) in chosen
+                ]
+                new = apply_tree_findings(current.data, todo) if todo else current.data
+                if todo:
+                    await async_save_setting(hass, name, new)
+                    written.append(name)
+        except Exception as err:
+            for dashboard, before in reversed(saved):
+                try:
+                    await dashboard.async_save(before)
+                except Exception:
+                    _LOGGER.exception("Could not restore a dashboard during roll back")
+            await _roll_back(steps)
+            raise _error("setting_failed", detail=str(err)) from err
+
         # 6. Reload.
         reload_state, reload_failed = (
             await async_reload_all(hass) if texts else (RELOAD_SKIPPED, [])
@@ -291,17 +374,26 @@ class RenameManager:
         # With a swap every new ID is also an old one, so a second search says nothing.
         places_left = plan.count() - places
         verified: bool | None = None
+        notices_left: list[dict[str, Any]] | None = None
         if not set(plan.renames) & set(plan.renames.values()):
             again = await async_collect(hass, plan.renames, already_renamed=already_renamed)
             found = again.plan.count()
-            verified = found == places_left
+            notices_left = [notice_as_dict(notice) for notice in again.notices]
+            # Fewer is fine: Home Assistant follows some helpers whatever was chosen.
+            verified = found <= places_left
             if not verified:
                 _LOGGER.warning(
                     "After the rename %s places still use an old ID, expected %s",
                     found,
                     places_left,
                 )
-                places_left = found
+            places_left = found
+        # What the settings look like now, so an undo can tell a later change.
+        for index, name in enumerate(settings):
+            left = await async_load_setting(hass, name)
+            manifest["settings"][index]["after"] = (
+                tree_digest(left.data) if left is not None else None
+            )
         manifest["places_left"] = places_left
         manifest["verified"] = verified
         await self._finish(folder, manifest, backup.STATUS_DONE)
@@ -316,6 +408,12 @@ class RenameManager:
             "warnings": plan.warning_count,
             "files_changed": list(texts),
             "dashboards_changed": list(boards),
+            "settings_changed": [
+                {"name": name, "kind": setting.kind, "title": setting.title}
+                for name, (setting, _) in settings.items()
+            ],
+            "settings_written": written,
+            "notices_left": notices_left,
             "entities_renamed": [list(step) for step in steps],
             "reload": reload_state,
             "reload_failed": reload_failed,
@@ -370,6 +468,16 @@ class RenameManager:
                     if force and dashboard is not None:
                         boards.append((index, dashboard))
 
+            # Settings are put back after the IDs, see below.
+            settings: list[tuple[int, dict[str, Any]]] = []
+            for index, entry in enumerate(manifest.get("settings", [])):
+                setting = await async_load_setting(hass, entry["name"])
+                digest = tree_digest(setting.data) if setting is not None else ""
+                if digest == entry["after"] or (force and setting is not None):
+                    settings.append((index, entry))
+                elif digest != entry["before"]:
+                    conflicts.append(entry.get("title") or entry["name"])
+
             if conflicts and not force:
                 raise _error("undo_conflict", sources=", ".join(conflicts))
             if force:
@@ -388,6 +496,15 @@ class RenameManager:
             self._own_steps.clear()
             not_restored = async_revert_steps(hass, steps, self._note_own_step)
 
+            # Home Assistant follows the IDs back in some helpers by itself.
+            def _settings_before() -> dict[str, Any]:
+                return {
+                    entry["name"]: backup.read_backup_data(folder, index, SETTINGS_GROUP)
+                    for index, entry in settings
+                }
+
+            await self._restore_settings(await hass.async_add_executor_job(_settings_before))
+
             reload_state, reload_failed = (
                 await async_reload_all(hass) if files else (RELOAD_SKIPPED, [])
             )
@@ -401,6 +518,10 @@ class RenameManager:
                 "status": backup.STATUS_UNDONE,
                 "files_restored": files,
                 "dashboards_restored": [manifest["dashboards"][i]["name"] for i, _ in boards],
+                "settings_restored": [
+                    {"name": e["name"], "kind": e.get("kind"), "title": e.get("title")}
+                    for _, e in settings
+                ],
                 "entities_not_restored": [list(step) for step in not_restored],
                 "reload": reload_state,
                 "reload_failed": reload_failed,
@@ -425,10 +546,31 @@ class RenameManager:
                     "places": m.get("places", 0),
                     "files": [f["name"] for f in m.get("files", [])],
                     "dashboards": [d["name"] for d in m.get("dashboards", [])],
+                    "settings": [
+                        {"name": s["name"], "kind": s.get("kind"), "title": s.get("title")}
+                        for s in m.get("settings", [])
+                    ],
                 }
                 for m in manifests
             ]
         }
+
+    async def _restore_settings(self, before: Mapping[str, Any]) -> None:
+        """Make every given setting look as it did before the run.
+
+        Called after the IDs went back in the registry. Home Assistant has then
+        followed in some helpers already, and those need no write.
+        """
+        if not before:
+            return
+        await asyncio.sleep(0)
+        for name, data in before.items():
+            try:
+                current = await async_load_setting(self.hass, name)
+                if current is not None and current.data != data:
+                    await async_save_setting(self.hass, name, data)
+            except Exception:
+                _LOGGER.exception("Could not restore %s", name)
 
     async def _finish(self, folder: Path, manifest: dict[str, Any], status: str) -> None:
         manifest["status"] = status

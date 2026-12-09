@@ -99,7 +99,7 @@
       "message": "Die Vorschau hat Probleme mit den neuen IDs gemeldet. Bitte beheben und die Vorschau neu erstellen."
     },
     "source_changed": {
-      "message": "Es wurde nichts geändert, weil eine Datei oder ein Dashboard nach der Vorschau bearbeitet wurde: {source}. Bitte die Vorschau neu erstellen."
+      "message": "Es wurde nichts geändert, weil eine Datei, ein Dashboard oder eine Einstellung nach der Vorschau bearbeitet wurde: {source}. Bitte die Vorschau neu erstellen."
     },
     "write_failed": {
       "message": "Eine Datei ließ sich nicht schreiben, alles wurde zurückgestellt: {detail}"
@@ -112,6 +112,9 @@
     },
     "dashboard_failed": {
       "message": "Ein Dashboard ließ sich nicht speichern, alles wurde zurückgestellt: {detail}"
+    },
+    "setting_failed": {
+      "message": "Ein Helfer, die Energie-Einstellungen oder eine Person ließen sich nicht speichern, alles wurde zurückgestellt: {detail}"
     },
     "unknown_job": {
       "message": "Es gibt keinen Lauf mit dieser ID."
@@ -134,7 +137,7 @@
           },
           "confirm_partial": {
             "title": "Stellen mit alter Entitäts-ID anpassen",
-            "description": "Außerhalb von Rename Everywhere umbenannt. In Klammern: die Stellen, die noch die alte ID verwenden.\n\n{renames}\n\nGefunden in: {sources}.\n\nMit der Bestätigung werden alle {places} Stellen auf die neue ID geändert. Vorher wird alles gesichert, danach prüft Home Assistant die Konfiguration. Die [Seite von Rename Everywhere]({page}) zeigt jede Stelle einzeln und kann den Lauf rückgängig machen.\n\nHier nicht geändert, weil sie einen Blick brauchen: {uncertain} unsichere Stellen, etwa in Kommentaren, und {warnings} Stellen, die eine ID erst beim Ausführen zusammensetzen. Die Seite listet sie auf."
+            "description": "Außerhalb von Rename Everywhere umbenannt. In Klammern: die Stellen, die noch die alte ID verwenden.\n\n{renames}\n\nGefunden in: {sources}.\n\nMit der Bestätigung werden alle {places} Stellen auf die neue ID geändert. Vorher wird alles gesichert, danach prüft Home Assistant die Konfiguration. Die [Seite von Rename Everywhere]({page}) zeigt jede Stelle einzeln und kann den Lauf rückgängig machen.\n\nHier nicht geändert, weil sie einen Blick brauchen: {uncertain} unsichere Stellen, etwa in Kommentaren, {warnings} Stellen, die eine ID erst beim Ausführen zusammensetzen, und {notices} Einstellungen anderer Integrationen. Die Seite listet sie auf."
           }
         },
         "abort": {
@@ -154,7 +157,7 @@
           },
           "confirm_partial": {
             "title": "Stellen mit alter Entitäts-ID anpassen",
-            "description": "Außerhalb von Rename Everywhere umbenannt. In Klammern: die Stellen, die noch die alte ID verwenden.\n\n{renames}\n\nGefunden in: {sources}.\n\nMit der Bestätigung werden alle {places} Stellen auf die neue ID geändert. Vorher wird alles gesichert, danach prüft Home Assistant die Konfiguration. Die [Seite von Rename Everywhere]({page}) zeigt jede Stelle einzeln und kann den Lauf rückgängig machen.\n\nHier nicht geändert, weil sie einen Blick brauchen: {uncertain} unsichere Stellen, etwa in Kommentaren, und {warnings} Stellen, die eine ID erst beim Ausführen zusammensetzen. Die Seite listet sie auf."
+            "description": "Außerhalb von Rename Everywhere umbenannt. In Klammern: die Stellen, die noch die alte ID verwenden.\n\n{renames}\n\nGefunden in: {sources}.\n\nMit der Bestätigung werden alle {places} Stellen auf die neue ID geändert. Vorher wird alles gesichert, danach prüft Home Assistant die Konfiguration. Die [Seite von Rename Everywhere]({page}) zeigt jede Stelle einzeln und kann den Lauf rückgängig machen.\n\nHier nicht geändert, weil sie einen Blick brauchen: {uncertain} unsichere Stellen, etwa in Kommentaren, {warnings} Stellen, die eine ID erst beim Ausführen zusammensetzen, und {notices} Einstellungen anderer Integrationen. Die Seite listet sie auf."
           }
         },
         "abort": {

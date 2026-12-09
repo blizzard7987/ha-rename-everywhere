@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .adapters.files import collect_text_sources
-from .adapters.lovelace import async_load_dashboards
+from .adapters.lovelace import async_dashboard_titles, async_load_dashboards
+from .adapters.settings import Notice, async_find_notices, async_load_settings
+from .engine.ids import is_valid_entity_id
 from .engine.models import Confidence, Finding, TreeFinding
 from .engine.planner import Plan, Problem, build_plan
 
@@ -25,6 +27,11 @@ class Preview:
     dashboards_readable: bool
     already_renamed: bool = False
     """The entities carry their new IDs already, only the references are left."""
+    settings: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    """Kind and title of every helper, energy or person source in the plan."""
+    dashboard_titles: Mapping[str, str] = field(default_factory=dict)
+    notices: tuple[Notice, ...] = ()
+    """Settings of other integrations that hold an old ID. They stay as they are."""
 
 
 async def async_collect(
@@ -40,10 +47,18 @@ async def async_collect(
     known = in_registry | set(hass.states.async_entity_ids())
 
     dashboards, dashboards_readable = await async_load_dashboards(hass)
+    settings = await async_load_settings(hass)
+    trees = {**dashboards, **{name: setting.data for name, setting in settings.items()}}
+    searchable = {
+        old: new
+        for old, new in renames.items()
+        if is_valid_entity_id(old) and is_valid_entity_id(new) and old != new
+    }
+    notices = await async_find_notices(hass, searchable)
 
     def _work() -> tuple[Plan, list[str]]:
         sources, skipped = collect_text_sources(hass.config.config_dir)
-        plan = build_plan(renames, sources, dashboards, known, already_renamed=already_renamed)
+        plan = build_plan(renames, sources, trees, known, already_renamed=already_renamed)
         return plan, skipped
 
     plan, skipped = await hass.async_add_executor_job(_work)
@@ -57,7 +72,20 @@ async def async_collect(
             for old in renames
             if old in known and old not in in_registry
         )
-    return Preview(plan, tuple(problems), tuple(skipped), dashboards_readable, already_renamed)
+    return Preview(
+        plan,
+        tuple(problems),
+        tuple(skipped),
+        dashboards_readable,
+        already_renamed,
+        settings={
+            change.name: (settings[change.name].kind, settings[change.name].title)
+            for change in plan.tree_changes
+            if change.name in settings
+        },
+        notices=tuple(notices),
+        dashboard_titles=async_dashboard_titles(hass),
+    )
 
 
 def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
@@ -73,6 +101,7 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
             {
                 "name": change.name,
                 "kind": "file",
+                "title": "",
                 "action_calls": change.action_calls,
                 "findings": [_finding(i, f) for i, f in enumerate(change.findings)],
                 "warnings": [
@@ -87,10 +116,14 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
             }
         )
     for change in plan.tree_changes:
+        kind, title = preview.settings.get(
+            change.name, ("dashboard", preview.dashboard_titles.get(change.name, ""))
+        )
         sources.append(
             {
                 "name": change.name,
-                "kind": "dashboard",
+                "kind": kind,
+                "title": title,
                 "action_calls": change.action_calls,
                 "findings": [_tree_finding(i, f) for i, f in enumerate(change.findings)],
                 "warnings": [],
@@ -112,10 +145,23 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
             "warnings": plan.warning_count,
             "action_calls": plan.action_call_count,
             "sources": len(sources),
+            "notices": len(preview.notices),
         },
         "sources": sources,
+        "notices": [notice_as_dict(notice) for notice in preview.notices],
         "skipped_files": list(preview.skipped_files),
         "dashboards_readable": preview.dashboards_readable,
+    }
+
+
+def notice_as_dict(notice: Notice) -> dict[str, Any]:
+    """Turn a notice about another integration into plain data."""
+    return {
+        "domain": notice.domain,
+        "integration": notice.integration,
+        "title": notice.title,
+        "entity_ids": list(notice.entity_ids),
+        "places": notice.places,
     }
 
 

@@ -90,16 +90,16 @@ def restore_file(folder: Path, config_dir: str | Path, name: str) -> None:
     write_text(config_dir, name, original)
 
 
-def backup_data(folder: Path, index: int, name: str, data: Any) -> None:
-    """Keep the current state of a dashboard in the run's folder."""
-    target = folder / "dashboards" / f"{index}.json"
+def backup_data(folder: Path, index: int, name: str, data: Any, group: str = "dashboards") -> None:
+    """Keep the current state of a dashboard or a setting in the run's folder."""
+    target = folder / group / f"{index}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps({"name": name, "config": data}, ensure_ascii=False), "utf-8")
 
 
-def read_backup_data(folder: Path, index: int) -> Any:
-    """Return the backed-up state of a dashboard."""
-    stored = json.loads((folder / "dashboards" / f"{index}.json").read_text(encoding="utf-8"))
+def read_backup_data(folder: Path, index: int, group: str = "dashboards") -> Any:
+    """Return the backed-up state of a dashboard or a setting."""
+    stored = json.loads((folder / group / f"{index}.json").read_text(encoding="utf-8"))
     return stored["config"]
 
 

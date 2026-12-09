@@ -8,6 +8,7 @@ reported as unavailable instead of breaking the whole preview.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -42,6 +43,20 @@ def async_get_storage_dashboards(hass: HomeAssistant) -> dict[str, Any] | None:
         }
     except AttributeError:
         return None
+
+
+def async_dashboard_titles(hass: HomeAssistant) -> dict[str, str]:
+    """Return the titles of the storage-mode dashboards that carry one.
+
+    The default dashboard has none, its name is up to the language of the reader.
+    """
+    titles: dict[str, str] = {}
+    for name, dashboard in (async_get_storage_dashboards(hass) or {}).items():
+        config = getattr(dashboard, "config", None)
+        title = config.get("title") if isinstance(config, Mapping) else None
+        if title:
+            titles[name] = str(title)
+    return titles
 
 
 async def async_load_dashboard(dashboard: Any) -> Any | None:
