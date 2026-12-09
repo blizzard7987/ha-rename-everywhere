@@ -221,6 +221,23 @@ async def test_a_place_left_out_on_purpose_stays(
     assert result["verified"] is True
 
 
+async def test_a_place_home_assistant_follows_changes_even_if_left_out(
+    hass: HomeAssistant, setup: er.EntityRegistry
+) -> None:
+    """Unticking cannot hold back what Home Assistant does on its own."""
+    entry = await _helper(hass, THRESHOLD)
+    name = f"helper:{entry.entry_id}"
+
+    preview = await _preview(hass)
+    result = await _call(hass, "apply", plan_id=preview["plan_id"], skip={name: [0]})
+    await hass.async_block_till_done()
+
+    assert entry.options["entity_id"] == NEW
+    assert result["settings_written"] == []
+    assert result["places_left"] == 0
+    assert result["verified"] is True
+
+
 async def test_a_helper_edited_after_the_preview_stops_the_run(
     hass: HomeAssistant, setup: er.EntityRegistry, config_dir: Path
 ) -> None:
@@ -508,6 +525,21 @@ async def test_a_rename_elsewhere_raises_nothing_where_home_assistant_follows(
 
     assert entry.options["entity_id"] == NEW
     assert _issues(hass) == []
+
+
+async def test_a_rename_elsewhere_raises_nothing_for_another_integration_alone(
+    hass: HomeAssistant, setup: er.EntityRegistry, config_dir: Path
+) -> None:
+    (config_dir / PACKAGE_FILE).write_text("{}" + chr(10), encoding="utf-8")
+    other = MockConfigEntry(domain="homekit", title="Bridge", options={"entities": [TEMPERATURE]})
+    other.add_to_hass(hass)
+
+    setup.async_update_entity(TEMPERATURE, new_entity_id=NEW)
+    move_state(hass, TEMPERATURE, NEW)
+    await _wait(hass)
+
+    assert _issues(hass) == []
+    assert other.options["entities"] == [TEMPERATURE]
 
 
 # ------------------------------------------------------------------ dialog
