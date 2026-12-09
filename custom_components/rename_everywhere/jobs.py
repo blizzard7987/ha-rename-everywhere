@@ -42,6 +42,7 @@ from .adapters.settings import (
 )
 from .adapters.system import RELOAD_OK, RELOAD_SKIPPED, async_config_errors, async_reload_all
 from .const import DOMAIN
+from .engine.models import TreeFinding
 from .engine.planner import (
     Plan,
     apply_text_change,
@@ -51,8 +52,7 @@ from .engine.planner import (
     text_digest,
     tree_digest,
 )
-from .engine.rewrite import SourceChangedError, apply_tree_findings
-from .engine.scan import scan_tree
+from .engine.rewrite import SourceChangedError, settle_tree_findings
 from .preview import Preview, as_response, async_collect, notice_as_dict
 
 if TYPE_CHECKING:
@@ -186,7 +186,7 @@ class RenameManager:
         dashboards = async_get_storage_dashboards(hass) or {}
         boards: dict[str, tuple[Any, Any, Any]] = {}
         # Settings: the state before the run and the places chosen in it.
-        settings: dict[str, tuple[Setting, set[tuple[Any, ...]]]] = {}
+        settings: dict[str, tuple[Setting, list[TreeFinding]]] = {}
         for change in plan.tree_changes:
             if not change.findings:
                 continue
@@ -200,10 +200,7 @@ class RenameManager:
                     skip=_skip_keys(change.name, change.findings),
                 )
                 if chosen:
-                    settings[change.name] = (
-                        setting,
-                        {(finding_key(f), f.old) for f in chosen},
-                    )
+                    settings[change.name] = (setting, chosen)
                     places += len(chosen)
                 continue
             dashboard = dashboards.get(change.name)
@@ -342,17 +339,12 @@ class RenameManager:
         try:
             if settings:
                 await asyncio.sleep(0)
-            for name, (_, chosen) in settings.items():
+            for name, (before, chosen) in settings.items():
                 current = await async_load_setting(hass, name)
                 if current is None:
                     raise LookupError(f"{name} is gone")
-                todo = [
-                    finding
-                    for finding in scan_tree(current.data, plan.renames)
-                    if (finding_key(finding), finding.old) in chosen
-                ]
-                new = apply_tree_findings(current.data, todo) if todo else current.data
-                if todo:
+                new = settle_tree_findings(before.data, current.data, chosen)
+                if new is not None:
                     await async_save_setting(hass, name, new)
                     written.append(name)
         except Exception as err:

@@ -306,6 +306,31 @@ async def test_history_names_the_settings_of_a_run(
     ]
 
 
+async def test_two_entities_swap_their_ids_with_helpers_on_both(
+    hass: HomeAssistant, setup: er.EntityRegistry
+) -> None:
+    """Home Assistant loses track when IDs pass through a temporary name. We do not."""
+    for entity_id in (TEMPERATURE, OUTDOOR):
+        hass.states.async_remove(entity_id)
+    group = await _helper(hass, GROUP)
+    threshold = await _helper(hass, THRESHOLD)
+
+    preview = await _call(hass, "preview", renames={TEMPERATURE: OUTDOOR, OUTDOOR: TEMPERATURE})
+    result = await _call(hass, "apply", plan_id=preview["plan_id"])
+    await hass.async_block_till_done()
+
+    assert group.options["entities"] == [OUTDOOR, TEMPERATURE]
+    assert threshold.options["entity_id"] == OUTDOOR
+    assert setup.async_get(TEMPERATURE).unique_id == "unique-2"
+
+    await _call(hass, "undo", job_id=result["job_id"])
+    await hass.async_block_till_done()
+
+    assert dict(group.options) == GROUP.options
+    assert dict(threshold.options) == THRESHOLD.options
+    assert setup.async_get(TEMPERATURE).unique_id == "unique-0"
+
+
 # ------------------------------------------------------- other integrations
 
 

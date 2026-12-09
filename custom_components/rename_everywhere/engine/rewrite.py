@@ -71,6 +71,39 @@ def apply_tree_findings(data: Any, findings: Iterable[TreeFinding]) -> Any:
     return result
 
 
+def settle_tree_findings(before: Any, current: Any, findings: Iterable[TreeFinding]) -> Any | None:
+    """Carry out findings on data that someone else may have updated meanwhile.
+
+    ``before`` is the data the findings were made on, ``current`` is what is there
+    now. Home Assistant follows a rename in some settings by itself, so a place may
+    read as it should already. Such a place is left alone. Every other one is set
+    to what the findings make of it, whatever it holds now, which also covers an ID
+    that was parked on a temporary name while two entities swapped theirs.
+
+    Returns the new data, or None if nothing is left to do.
+    """
+    findings = list(findings)
+    values = [finding for finding in findings if not finding.in_key]
+    target = apply_tree_findings(before, values)
+    result = copy.deepcopy(current)
+    changed = False
+    for path in dict.fromkeys(finding.path for finding in values):
+        wanted = _resolve(target, path)
+        parent = _resolve(result, path[:-1])
+        if parent[path[-1]] != wanted:
+            parent[path[-1]] = wanted
+            changed = True
+    keys = [
+        finding
+        for finding in findings
+        if finding.in_key and finding.path[-1] in _resolve(result, finding.path[:-1])
+    ]
+    if keys:
+        result = apply_tree_findings(result, keys)
+        changed = True
+    return result if changed else None
+
+
 def _resolve(data: Any, path: tuple[str | int, ...]) -> Any:
     node = data
     for step in path:

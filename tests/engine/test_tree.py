@@ -4,6 +4,7 @@ from custom_components.rename_everywhere.engine import (
     Confidence,
     apply_tree_findings,
     scan_tree,
+    settle_tree_findings,
 )
 
 OLD = "light.awox_tlsr82xx"
@@ -70,3 +71,49 @@ def test_there_and_back_gives_the_original() -> None:
     back = apply_tree_findings(there, scan_tree(there, {NEW: OLD}))
 
     assert back == DASHBOARD
+
+
+def test_settling_leaves_a_place_that_someone_else_updated() -> None:
+    before = {"entity_id": OLD, "entities": [OLD, "sensor.other"]}
+    findings = scan_tree(before, {OLD: NEW})
+    followed = {"entity_id": NEW, "entities": [OLD, "sensor.other"]}
+
+    assert settle_tree_findings(before, followed, findings) == {
+        "entity_id": NEW,
+        "entities": [NEW, "sensor.other"],
+    }
+    assert followed["entities"] == [OLD, "sensor.other"]
+    assert (
+        settle_tree_findings(
+            before, {"entity_id": NEW, "entities": [NEW, "sensor.other"]}, findings
+        )
+        is None
+    )
+
+
+def test_settling_only_touches_the_given_findings() -> None:
+    before = {"a": OLD, "b": OLD}
+    (first, _second) = scan_tree(before, {OLD: NEW})
+
+    assert settle_tree_findings(before, dict(before), [first]) == {"a": NEW, "b": OLD}
+
+
+def test_settling_replaces_an_id_parked_on_a_temporary_name() -> None:
+    before = {"entity_id": OLD, "state": "{{ states('" + OLD + "') }}"}
+    findings = scan_tree(before, {OLD: NEW})
+    parked = {"entity_id": OLD + "_rename_tmp", "state": before["state"]}
+
+    assert settle_tree_findings(before, parked, findings) == {
+        "entity_id": NEW,
+        "state": "{{ states('" + NEW + "') }}",
+    }
+
+
+def test_settling_renames_a_key_that_is_still_there() -> None:
+    before = {"names": {OLD: "Lamp"}}
+    findings = scan_tree(before, {OLD: NEW})
+
+    assert settle_tree_findings(before, {"names": {OLD: "Lamp"}}, findings) == {
+        "names": {NEW: "Lamp"}
+    }
+    assert settle_tree_findings(before, {"names": {NEW: "Lamp"}}, findings) is None
