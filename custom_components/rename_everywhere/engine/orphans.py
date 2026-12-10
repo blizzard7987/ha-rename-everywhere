@@ -70,16 +70,21 @@ _NOT_ENTITY_IDS = frozenset(
     }
 )
 # Under these keys a whole value names something, it does not point at an entity.
+# ``trigger: zone.left`` and ``condition: light.is_on`` name a kind of trigger or
+# condition, in the way an action is named.
 _NAMING_KEYS = frozenset(
     {
         "alias",
+        "condition",
         "default_entity_id",
         "description",
         "event_type",
         "friendly_name",
         "id",
         "name",
+        "platform",
         "title",
+        "trigger",
         "unique_id",
     }
 )

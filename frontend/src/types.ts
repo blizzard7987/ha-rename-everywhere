@@ -63,6 +63,7 @@ export interface Source {
 
 /** A setting of another integration that holds an old ID. It is never changed. */
 export interface Notice {
+  kind: "integration" | "area" | "assistant";
   domain: string;
   integration: string;
   title: string;
@@ -143,6 +144,8 @@ export interface Job {
   created: string | null;
   status: "in_progress" | "done" | "rolled_back" | "undone";
   renames: Record<string, string>;
+  /** Home Assistant stopped in the middle of this run. */
+  interrupted?: boolean;
   places: number;
   files: string[];
   dashboards: string[];
@@ -155,6 +158,28 @@ export interface PendingBatch {
   created: string;
   renames: Record<string, string>;
   places: Record<string, number>;
+}
+
+/** What a search-and-replace rule makes of the entity IDs. */
+export interface Suggestion {
+  renames: Record<string, string>;
+  matches: number;
+  truncated: boolean;
+  invalid: { entity_id: string; new: string }[];
+}
+
+/** An entity ID that is used somewhere and belongs to no entity. */
+export interface Orphan {
+  entity_id: string;
+  places: number;
+  sources: Pick<Source, "name" | "kind" | "title" | "findings">[];
+}
+
+export interface OrphanReport {
+  orphans: Orphan[];
+  summary: { entities: number; places: number };
+  skipped_files: string[];
+  dashboards_readable: boolean;
 }
 
 export interface ActionError {

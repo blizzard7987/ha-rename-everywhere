@@ -478,6 +478,23 @@ def test_a_run_that_never_finished_is_never_pruned(tmp_path: Path) -> None:
     assert left == ["20261201-100000-aaaa", "20261204-100000-dddd"]
 
 
+def test_runs_begun_within_one_second_are_told_apart_by_their_start(tmp_path: Path) -> None:
+    for job_id, created in (
+        ("20261201-100000-ffff", "2026-12-01T10:00:00.100000+00:00"),
+        ("20261201-100000-0000", "2026-12-01T10:00:00.900000+00:00"),
+    ):
+        backup.write_manifest(
+            backup.job_dir(tmp_path, job_id),
+            {"job_id": job_id, "status": "done", "created": created},
+        )
+
+    assert [m["job_id"] for m in backup.list_manifests(tmp_path)] == [
+        "20261201-100000-0000",
+        "20261201-100000-ffff",
+    ]
+    assert backup.prune_jobs(tmp_path, 1) == ["20261201-100000-ffff"]
+
+
 def test_what_a_write_that_never_finished_left_behind_is_removed(tmp_path: Path) -> None:
     (tmp_path / "a.yaml").write_text("a: 1\n", encoding="utf-8")
     leftover = tmp_path / "a.yaml.rename-everywhere-tmp"

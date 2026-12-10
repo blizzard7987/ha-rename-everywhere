@@ -49,3 +49,31 @@ jobs:
       - run: npm run check
       - name: The built page in the repository is up to date
         run: git diff --exit-code -- ../custom_components/rename_everywhere/frontend
+
+  # The whole flow against a real, freshly installed Home Assistant: the current
+  # release and, while there is one, the beta of the next.
+  real:
+    name: Real Home Assistant (${{ matrix.channel }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: current
+            pip: ""
+          - channel: beta
+            pip: "--pre"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Home Assistant
+        run: pip install ${{ matrix.pip }} homeassistant
+      - name: Install the frontend package this Home Assistant version needs
+        run: pip install ${{ matrix.pip }} "$(python scripts/frontend_requirement.py)"
+      - name: Rename, undo, repair, helpers, restart
+        run: python scripts/smoke_test.py
+      - name: Show the log of Home Assistant
+        if: failure()
+        run: tail -n 300 /tmp/rename-everywhere-smoke-*/home-assistant.log

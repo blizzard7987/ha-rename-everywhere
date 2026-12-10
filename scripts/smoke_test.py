@@ -3,8 +3,9 @@
 Starts Home Assistant in an empty configuration folder with this integration linked
 in, creates a user, sets the integration up, and runs preview, apply and undo
 through the public API - the same way the panel will. Then it renames the entity
-the way Home Assistant's own dialog does and lets the repair update the places.
-The folder is thrown away afterwards.
+the way Home Assistant's own dialog does and lets the repair update the places,
+makes helpers through their set-up dialogs, looks for orphans, and stops and starts
+Home Assistant with a run that never finished. The folder is thrown away afterwards.
 
 Run it with the Python of the environment Home Assistant is installed in:
 
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import shutil
 import signal
@@ -53,11 +55,9 @@ DEMO_CONFIG = (
 OLD = "sensor.old_name"
 NEW = "sensor.living_room_temperature"
 
-CONFIGURATION = f"""\
+CONFIGURATION = """\
 homeassistant:
   packages: !include_dir_named packages
-http:
-  server_port: {PORT}
 frontend:
 energy:
 """
@@ -122,7 +122,9 @@ class Client:
                 raise RuntimeError("Home Assistant stopped while starting")
             try:
                 async with self.session.get(f"{BASE}/api/onboarding") as response:
-                    if response.status == 200:
+                    # Once a user exists this address is gone, and the answer
+                    # that says so shows just as well that the server is there.
+                    if response.status in (200, 404):
                         return
             except aiohttp.ClientError:
                 pass
@@ -223,7 +225,7 @@ def write_demo_config(config_dir: Path) -> dict[str, Any]:
     if (DEMO_CONFIG / "packages").is_dir():
         shutil.copytree(DEMO_CONFIG / "packages", config_dir / "packages")
         lines.append("  packages: !include_dir_named packages")
-    lines += ["http:", f"  server_port: {PORT}", "frontend:"]
+    lines += ["frontend:"]
     if (DEMO_CONFIG / "custom_templates").is_dir():
         shutil.copytree(DEMO_CONFIG / "custom_templates", config_dir / "custom_templates")
     for domain, name in (("script", "scripts.yaml"), ("automation", "automations.yaml")):
@@ -487,23 +489,127 @@ async def settings(client: Client) -> None:
     check(await until(places, None) is None, "renaming back closes the repair")
 
 
-async def run(
-    config_dir: Path, process: subprocess.Popen[bytes], dashboards: dict[str, Any]
-) -> None:
+async def tools(client: Client) -> None:
+    """Looking for references to missing entities, and renames from a rule."""
+    print("References to missing entities")
+    report = await client.action("orphans")
+    found = [orphan["entity_id"] for orphan in report["orphans"]]
+    check(found == [], f"a configuration in order has none ({found})")
+
+    cards = DASHBOARD["views"][0]["cards"]
+    broken = {"views": [{"title": "Home", "cards": [*cards, {"entity": "sensor.sold_long_ago"}]}]}
+    await client.ws(type="lovelace/config/save", config=broken)
+    report = await client.action("orphans")
+    found = [(orphan["entity_id"], orphan["sources"][0]["kind"]) for orphan in report["orphans"]]
+    check(
+        found == [("sensor.sold_long_ago", "dashboard")], f"a card with a missing entity ({found})"
+    )
+
+    preview = await client.action(
+        "preview", renames={"sensor.sold_long_ago": OLD}, already_renamed=True
+    )
+    check(preview["ok"] and preview["summary"]["places"] == 1, "it can be given to an entity")
+    await client.action("apply", plan_id=preview["plan_id"])
+    dashboard = await client.ws(type="lovelace/config", url_path=None)
+    check(dashboard["views"][0]["cards"][-1]["entity"] == OLD, "the card points at that entity")
+    check((await client.action("orphans"))["orphans"] == [], "nothing is missing any more")
+    await client.ws(type="lovelace/config/save", config=DASHBOARD)
+
+    print("Renames from a rule")
+    suggested = await client.action("suggest", find="old_", replace="former_")
+    check(
+        suggested["renames"] == {OLD: "sensor.former_name"},
+        f"the rule finds the one entity it fits ({suggested['renames']})",
+    )
+    status, _ = await client.post(
+        "/api/services/rename_everywhere/suggest?return_response", {"find": "(", "regex": True}
+    )
+    check(status == 400, f"a rule that cannot be used is refused ({status})")
+
+
+async def interrupted(client: Client, instance: Instance, package: Path, macros: Path) -> None:
+    """A run that never finished, found after a real restart of Home Assistant."""
+    print("Home Assistant stops in the middle of a rename")
+    preview = await client.action("preview", entity_id=OLD, new_entity_id=NEW)
+    applied = await client.action("apply", plan_id=preview["plan_id"])
+    check(applied["status"] == "done", "everything is renamed")
+    # As if the process had died before the run log got its last entry.
+    log = instance.config_dir / ".rename_everywhere" / "jobs" / applied["job_id"] / "manifest.json"
+    manifest = json.loads(log.read_text(encoding="utf-8"))
+    manifest["status"] = "in_progress"
+    del manifest["finished"]
+    log.write_text(json.dumps(manifest), encoding="utf-8")
+
+    await asyncio.to_thread(instance.restart)
+    await client.wait_until_up(instance.process)
+    await client.wait_until_running()
+    check(True, "Home Assistant is back")
+
+    async def cut_off() -> list[str]:
+        return [
+            repair["issue_id"]
+            for repair in await our_repairs(client)
+            if repair["translation_key"] == "interrupted_run"
+        ]
+
+    wanted = [f"interrupted_{applied['job_id']}"]
+    check(await until(cut_off, wanted) == wanted, "a repair names the run that never finished")
+    check(await until(lambda: state(client, NEW), "21") == "21", "the rename is still in place")
+
+    status, form = await client.post(
+        "/api/repairs/issues/fix", {"handler": "rename_everywhere", "issue_id": wanted[0]}
+    )
+    check(status == 200 and form.get("step_id") == "confirm", f"its dialog opens ({form})")
+    check(OLD in form["description_placeholders"]["renames"], "and names the rename")
+    status, done = await client.post(f"/api/repairs/issues/fix/{form['flow_id']}", {})
+    check(status == 200 and done.get("type") == "create_entry", f"dialog finished ({done})")
+
+    check(package.read_text(encoding="utf-8") == PACKAGE, "package file is back")
+    check(macros.read_text(encoding="utf-8") == MACROS, "macro file is back")
+    check(await until(lambda: state(client, OLD), "21") == "21", "sensor has its old ID again")
+    check(await state(client, NEW) is None, "new ID is gone")
+    check(
+        await until(lambda: state(client, "sensor.double"), "42.0") == "42.0",
+        "dependent sensor follows",
+    )
+    dashboard = await client.ws(type="lovelace/config", url_path=None)
+    check(dashboard == DASHBOARD, "dashboard is back")
+
+    async def members() -> list[str]:
+        found = await client.get("/api/states/sensor.smoke_group")
+        return sorted(found["attributes"].get("entity_id", [])) if found else []
+
+    back = sorted([OLD, "sensor.double"])
+    check(await until(members, back) == back, "group helper has the old member again")
+    prefs = await client.ws(type="energy/get_prefs")
+    check(
+        [device["stat_consumption"] for device in prefs["device_consumption"]] == [OLD],
+        "energy settings are back",
+    )
+    check(await until(cut_off, []) == [], "the repair is closed")
+    job = (await client.action("history"))["jobs"][0]
+    check(
+        (job["job_id"], job["status"], job.get("interrupted"))
+        == (applied["job_id"], "rolled_back", True),
+        "the run is listed as put back after an interruption",
+    )
+
+
+async def run(config_dir: Path, instance: Instance, dashboards: dict[str, Any]) -> None:
     package = config_dir / "packages" / "smoke.yaml"
     macros = config_dir / "custom_templates" / "smoke.jinja"
 
     async with aiohttp.ClientSession() as session:
         client = Client(session)
-        await client.wait_until_up(process)
+        await client.wait_until_up(instance.process)
         await client.onboard()
         await client.wait_until_running()
         version = (await client.get("/api/config"))["version"]
         print(f"Home Assistant {version} is running", flush=True)
 
-        # A port set in YAML counts as a trial. Unless it is confirmed, Home Assistant
-        # goes back to its default port after five minutes and restarts, which ends
-        # an instance nobody has opened in a browser yet. Older versions lack this.
+        # A port that counts as a trial is confirmed here. Unless it is, Home Assistant
+        # goes back to its default port after five minutes and restarts. With the port
+        # taken from the environment there is no trial, and this does nothing.
         with contextlib.suppress(RuntimeError):
             await client.ws(type="http/config/promote")
 
@@ -609,6 +715,8 @@ async def run(
         await follow_up(client, package, macros)
         if not DEMO:
             await settings(client)
+            await tools(client)
+            await interrupted(client, instance, package, macros)
 
     log = (config_dir / "home-assistant.log").read_text(encoding="utf-8", errors="replace")
     ours = [
@@ -619,6 +727,41 @@ async def run(
         and "custom integration" not in line
     ]
     check(not ours, f"no warnings or errors from the integration in the log ({ours[:3]})")
+
+
+class Instance:
+    """The Home Assistant of this run. It can be stopped and started again."""
+
+    def __init__(self, config_dir: Path) -> None:
+        self.config_dir = config_dir
+        self._output = (config_dir / "console.log").open("ab")
+        self.process = self._start()
+
+    def _start(self) -> subprocess.Popen[bytes]:
+        hass = Path(sys.executable).with_name("hass")
+        # The port comes from the environment. Setting it in configuration.yaml is
+        # deprecated since Home Assistant 2026.12.
+        return subprocess.Popen(
+            [str(hass), "-c", str(self.config_dir)],
+            stdout=self._output,
+            stderr=subprocess.STDOUT,
+            env={**os.environ, "SETUP_PORT": str(PORT)},
+        )
+
+    def stop(self) -> None:
+        self.process.send_signal(signal.SIGINT)
+        try:
+            self.process.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+
+    def restart(self) -> None:
+        self.stop()
+        self.process = self._start()
+
+    def close(self) -> None:
+        self.stop()
+        self._output.close()
 
 
 def main() -> int:
@@ -637,15 +780,11 @@ def main() -> int:
         REPO / "custom_components" / "rename_everywhere", target_is_directory=True
     )
 
-    hass = Path(sys.executable).with_name("hass")
-    output = (config_dir / "console.log").open("wb")
-    process = subprocess.Popen(
-        [str(hass), "-c", str(config_dir)], stdout=output, stderr=subprocess.STDOUT
-    )
+    instance = Instance(config_dir)
     failed = False
     try:
         try:
-            asyncio.run(run(config_dir, process, dashboards))
+            asyncio.run(run(config_dir, instance, dashboards))
         except KeyboardInterrupt:
             if not DEMO:
                 raise
@@ -654,12 +793,7 @@ def main() -> int:
         failed = True
         print(f"\nFAILED after {_checks} checks: {err}")
     finally:
-        process.send_signal(signal.SIGINT)
-        try:
-            process.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            process.kill()
-        output.close()
+        instance.close()
         if failed:
             print(f"Configuration folder kept for inspection: {config_dir}")
         else:

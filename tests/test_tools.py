@@ -113,6 +113,21 @@ async def test_an_orphan_is_given_to_an_entity_with_a_follow_up(
     assert "sensor.never_existed" not in [orphan["entity_id"] for orphan in left["orphans"]]
 
 
+async def test_undoing_such_a_follow_up_raises_no_repair(
+    hass: HomeAssistant, setup: er.EntityRegistry
+) -> None:
+    """Nobody renamed anything here, so nothing is open after the undo."""
+    preview = await _call(
+        hass, "preview", renames={"sensor.never_existed": HUMIDITY}, already_renamed=True
+    )
+    result = await _call(hass, "apply", plan_id=preview["plan_id"])
+
+    await _call(hass, "undo", job_id=result["job_id"])
+    await hass.async_block_till_done()
+
+    assert (await _call(hass, "pending"))["batches"] == []
+
+
 async def test_orphans_changes_nothing(
     hass: HomeAssistant, setup: er.EntityRegistry, tmp_path: Path
 ) -> None:

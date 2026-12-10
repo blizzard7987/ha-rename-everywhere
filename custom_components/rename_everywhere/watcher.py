@@ -281,6 +281,11 @@ class RenameWatcher:
         return dict(batch.renames) if batch is not None else {}
 
     @callback
+    def async_is_watching(self, old: str, new: str) -> bool:
+        """Tell whether this rename was seen in the registry and is still open."""
+        return any(batch.renames.get(old) == new for batch in self._batches.values())
+
+    @callback
     def async_resolved(self, renames: dict[str, str]) -> None:
         """A run took care of these renames, including places left out on purpose."""
         changed = False

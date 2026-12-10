@@ -5,7 +5,17 @@ from custom_components.rename_everywhere.engine.planner import TextSource
 
 EXISTING = {"light.kitchen", "sensor.outdoor", "script.good_night", "timer.laundry"}
 ACTIONS = {"light.turn_on", "light.turn_off", "script.turn_on", "timer.start", "notify.phone"}
-DOMAINS = {"light", "sensor", "script", "scene", "timer", "switch", "notify", "input_datetime"}
+DOMAINS = {
+    "light",
+    "sensor",
+    "script",
+    "scene",
+    "timer",
+    "switch",
+    "notify",
+    "input_datetime",
+    "zone",
+}
 
 
 def _find(texts: dict[str, str] | None = None, trees: dict | None = None) -> dict[str, list]:
@@ -101,6 +111,11 @@ def test_comments_prose_globs_file_names_and_event_names_are_left_out() -> None:
         "triggers:\n"
         "  - trigger: event\n"
         "    event_type: timer.finished\n"
+        "  - trigger: zone.left\n"
+        "    target:\n"
+        "      entity_id: sensor.outdoor\n"
+        "conditions:\n"
+        "  - condition: light.is_on\n"
     )
 
     assert _find({"configuration.yaml": package}) == {}

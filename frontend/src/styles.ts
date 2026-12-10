@@ -547,6 +547,64 @@ export const styles = css`
     flex: 0 0 auto;
     margin-top: 2px;
   }
+  .main-column {
+    flex: 2 1 420px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .main-column > .card.form {
+    flex: 0 0 auto;
+  }
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    padding: 0 4px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .check input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--re-accent);
+  }
+  .pairs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 264px;
+    overflow-y: auto;
+  }
+  .pairs li {
+    overflow-wrap: anywhere;
+  }
+  .orphan {
+    padding: 12px 16px;
+    border-top: 1px solid var(--re-line);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .orphan .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+  .orphan .mono {
+    overflow-wrap: anywhere;
+  }
   .stack {
     flex: 1 1 320px;
     min-width: 0;

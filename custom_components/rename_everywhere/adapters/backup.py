@@ -116,13 +116,13 @@ def prune_jobs(config_dir: str | Path, keep: int) -> list[str]:
     root = Path(config_dir) / JOBS_FOLDER
     if not root.is_dir():
         return []
-    finished: list[Path] = []
+    finished: list[tuple[tuple[str, str], Path]] = []
     for folder in root.iterdir():
         manifest = read_manifest(folder) if folder.is_dir() else None
         if manifest and manifest.get("status") != STATUS_IN_PROGRESS:
-            finished.append(folder)
-    finished.sort(key=lambda folder: folder.name, reverse=True)
-    removed = finished[max(keep, 0) :]
+            finished.append((_age({**manifest, "job_id": folder.name}), folder))
+    finished.sort(key=lambda entry: entry[0], reverse=True)
+    removed = [folder for _, folder in finished[max(keep, 0) :]]
     for folder in removed:
         remove_job(folder)
     return [folder.name for folder in removed]
@@ -147,10 +147,18 @@ def read_backup_data(folder: Path, index: int, group: str = "dashboards") -> Any
     return stored["config"]
 
 
+def _age(manifest: dict[str, Any]) -> tuple[str, str]:
+    """Sort key of a run: when it began, then its ID.
+
+    The ID alone sorts by the second only, and two runs can begin within one.
+    """
+    return (str(manifest.get("created") or ""), str(manifest.get("job_id") or ""))
+
+
 def list_manifests(config_dir: str | Path) -> list[dict[str, Any]]:
     """Return the manifests of all runs, newest first."""
     root = Path(config_dir) / JOBS_FOLDER
     if not root.is_dir():
         return []
     manifests = [read_manifest(folder) for folder in root.iterdir() if folder.is_dir()]
-    return sorted((m for m in manifests if m), key=lambda m: m.get("job_id", ""), reverse=True)
+    return sorted((m for m in manifests if m), key=_age, reverse=True)

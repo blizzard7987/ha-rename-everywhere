@@ -175,6 +175,12 @@ class RenameManager:
                 "status": backup.STATUS_IN_PROGRESS,
                 "renames": dict(preview.plan.renames),
                 "already_renamed": preview.already_renamed,
+                # The renames a repair is open for. Undoing the run opens it again.
+                "watched": [
+                    old
+                    for old, new in preview.plan.renames.items()
+                    if self.watcher is not None and self.watcher.async_is_watching(old, new)
+                ],
                 "places": 0,
                 "files": [],
                 "dashboards": [],
@@ -613,7 +619,12 @@ class RenameManager:
             await self._finish(folder, manifest, status)
             if manifest.get("already_renamed") and self.watcher is not None:
                 # The entities keep their new IDs, so the references are open again.
-                self.watcher.async_reopen(dict(manifest.get("renames", {})))
+                # Only for renames that were seen in the registry: a missing ID
+                # that was given to an entity by hand was never one.
+                renames = dict(manifest.get("renames", {}))
+                watched = manifest.get("watched", list(renames))
+                if reopen := {old: new for old, new in renames.items() if old in watched}:
+                    self.watcher.async_reopen(reopen)
             return {
                 "job_id": job_id,
                 "status": status,

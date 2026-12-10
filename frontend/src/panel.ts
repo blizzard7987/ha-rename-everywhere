@@ -11,10 +11,12 @@ import type {
   HomeAssistant,
   Job,
   Notice,
+  OrphanReport,
   PendingBatch,
   Preview,
   Problem,
   Source,
+  Suggestion,
   UndoResult,
 } from "./types";
 
@@ -26,7 +28,9 @@ const MAX_OPTIONS = 60;
 const OBJECT_ID = /^(?!_)[a-z0-9_]+(?<!_)$/;
 
 type View = "form" | "preview" | "result";
-type Busy = "" | "search" | "follow" | "apply" | "undo";
+type Busy = "" | "search" | "follow" | "apply" | "undo" | "orphans";
+/** What the first step is for: one entity, many by a rule, or references to none. */
+type Mode = "single" | "rule" | "orphans";
 
 interface Option {
   id: string;
@@ -78,6 +82,18 @@ export class RenameEverywherePanel extends LitElement {
   @state() private _pending: PendingBatch[] = [];
   @state() private _confirmUndo = "";
   @state() private _conflictJob = "";
+
+  @state() private _mode: Mode = "single";
+  @state() private _find = "";
+  @state() private _replace = "";
+  @state() private _regex = false;
+  @state() private _suggestion?: Suggestion;
+  @state() private _ruleError = "";
+  @state() private _orphans?: OrphanReport;
+  /** The missing ID that is being given to an entity. */
+  @state() private _orphan = "";
+  private _suggestTimer?: number;
+  private _suggestCount = 0;
 
   private _loaded = false;
 
@@ -170,7 +186,10 @@ export class RenameEverywherePanel extends LitElement {
   private _options(): { shown: Option[]; total: number } {
     const words = this._query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const found: Option[] = [];
+    // An orphan can only be given to an entity of its own domain.
+    const domain = this._orphan ? `${this._orphan.split(".")[0]}.` : "";
     for (const id of Object.keys(this.hass.entities)) {
+      if (domain && !id.startsWith(domain)) continue;
       const name = this._name(id);
       const area = this._place(id).area;
       const haystack = `${name} ${id} ${area}`.toLowerCase();
@@ -234,6 +253,10 @@ export class RenameEverywherePanel extends LitElement {
   // --------------------------------------------------------------- actions
 
   private _pick(option: Option): void {
+    if (this._orphan) {
+      void this._assign(option.id);
+      return;
+    }
     this._entityId = option.id;
     this._objectId = option.id.split(".")[1] ?? "";
     this._query = "";
@@ -286,6 +309,76 @@ export class RenameEverywherePanel extends LitElement {
     const renames: Record<string, string> = {};
     for (const batch of this._pending) Object.assign(renames, batch.renames);
     await this._showPreview("follow", { renames, already_renamed: true });
+  }
+
+  // -------------------------------------------------- rules and orphans
+
+  private _setMode(mode: Mode): void {
+    this._mode = mode;
+    this._error = "";
+    this._notice = "";
+    this._orphan = "";
+    this._entityId = "";
+    this._objectId = "";
+    this._query = "";
+    if (mode === "orphans") void this._loadOrphans();
+  }
+
+  /** Ask what the rule makes of the entities, a moment after the last keystroke. */
+  private _ruleChanged(): void {
+    window.clearTimeout(this._suggestTimer);
+    this._suggestTimer = window.setTimeout(() => void this._suggest(), 300);
+  }
+
+  private async _suggest(): Promise<void> {
+    const asked = ++this._suggestCount;
+    if (!this._find) {
+      this._suggestion = undefined;
+      this._ruleError = "";
+      return;
+    }
+    try {
+      const suggestion = await this._action<Suggestion>("suggest", {
+        find: this._find,
+        replace: this._replace,
+        regex: this._regex,
+      });
+      if (asked !== this._suggestCount) return;
+      this._suggestion = suggestion;
+      this._ruleError = "";
+    } catch (err) {
+      if (asked !== this._suggestCount) return;
+      this._suggestion = undefined;
+      this._ruleError = (err as ActionError)?.message ?? String(err);
+    }
+  }
+
+  private async _searchRule(event?: Event): Promise<void> {
+    event?.preventDefault();
+    const renames = this._suggestion?.renames ?? {};
+    if (this._busy || !Object.keys(renames).length) return;
+    await this._showPreview("search", { renames });
+  }
+
+  private async _loadOrphans(): Promise<void> {
+    if (this._busy) return;
+    this._busy = "orphans";
+    this._error = "";
+    try {
+      this._orphans = await this._action<OrphanReport>("orphans");
+    } catch (err) {
+      this._fail(err);
+    } finally {
+      this._busy = "";
+    }
+  }
+
+  /** Every place that names the orphan gets the ID of the entity that is meant. */
+  private async _assign(entityId: string): Promise<void> {
+    const orphan = this._orphan;
+    this._open = false;
+    this._query = "";
+    await this._showPreview("follow", { renames: { [orphan]: entityId }, already_renamed: true });
   }
 
   private async _showPreview(busy: Busy, data: Record<string, unknown>): Promise<void> {
@@ -400,6 +493,13 @@ export class RenameEverywherePanel extends LitElement {
     this._entityId = "";
     this._objectId = "";
     this._query = "";
+    this._mode = "single";
+    this._orphan = "";
+    this._orphans = undefined;
+    this._find = "";
+    this._replace = "";
+    this._suggestion = undefined;
+    this._ruleError = "";
   }
 
   private _another(): void {
@@ -475,18 +575,267 @@ export class RenameEverywherePanel extends LitElement {
 
   private _renderForm(): TemplateResult {
     const t = this._t;
+    const heading =
+      this._mode === "rule"
+        ? t("rule_heading")
+        : this._mode === "orphans"
+          ? this._orphan
+            ? t("orphans_assign_heading", { id: this._orphan })
+            : t("orphans_heading")
+          : t("form_heading");
     return html`
       <div class="head">
         <div class="step">${t("step", { n: 1 })} · ${t("step_rename")}</div>
-        <h1>${t("form_heading")}</h1>
+        <h1>${heading}</h1>
       </div>
-      ${this._renderMessages()} ${this._renderPending()}
+      ${this._renderMessages()} ${this._renderInterrupted()} ${this._renderPending()}
       <div class="columns">
-        <form class="card form" @submit=${this._search}>
-          ${this._entityId ? this._renderPicked() : this._renderPicker()}
-        </form>
+        <div class="main-column">
+          ${this._mode === "rule"
+            ? html`<form class="card form" @submit=${this._searchRule}>${this._renderRule()}</form>`
+            : this._mode === "orphans"
+              ? this._orphan
+                ? html`<div class="card form">
+                    ${this._renderPicker()}
+                    <div class="actions">
+                      <button type="button" class="btn" @click=${() => (this._orphan = "")}>
+                        ${t("orphans_cancel")}
+                      </button>
+                    </div>
+                  </div>`
+                : this._renderOrphans()
+              : html`<form class="card form" @submit=${this._search}>
+                  ${this._entityId ? this._renderPicked() : this._renderPicker()}
+                </form>`}
+          <div class="tools">
+            ${this._mode !== "single"
+              ? html`<button type="button" class="link" @click=${() => this._setMode("single")}>
+                  ${t("tool_single")}
+                </button>`
+              : nothing}
+            ${this._mode !== "rule"
+              ? html`<button type="button" class="link" @click=${() => this._setMode("rule")}>
+                  ${t("tool_rule")}
+                </button>`
+              : nothing}
+            ${this._mode !== "orphans"
+              ? html`<button type="button" class="link" @click=${() => this._setMode("orphans")}>
+                  ${t("tool_orphans")}
+                </button>`
+              : nothing}
+          </div>
+        </div>
         ${this._renderRecent()}
       </div>
+    `;
+  }
+
+  /** A run that Home Assistant stopped in the middle of. */
+  private _renderInterrupted(): TemplateResult | typeof nothing {
+    const t = this._t;
+    const jobs = this._jobs.filter((job) => job.status === "in_progress");
+    if (!jobs.length) return nothing;
+    return html`${jobs.map(
+      (job) =>
+        html`<div class="note error" role="alert">
+          ${iconWarn}
+          <div class="body">
+            <strong>${t("interrupted_heading")}</strong>
+            <span>${t("interrupted_text")}</span>
+            <ul class="mono">
+              ${Object.entries(job.renames)
+                .slice(0, VISIBLE_RENAMES)
+                .map(([oldId, newId]) => html`<li>${oldId} → ${newId}</li>`)}
+            </ul>
+            <span class="muted">${this._when(job)}</span>
+            <div class="actions" style="justify-content:flex-start">
+              <button
+                type="button"
+                class="btn primary"
+                ?disabled=${!!this._busy}
+                @click=${() => this._undo(job.job_id)}
+              >
+                ${this._busy === "undo" ? t("undoing") : t("interrupted_undo")}
+              </button>
+            </div>
+          </div>
+        </div>`,
+    )}`;
+  }
+
+  private _renderRule(): TemplateResult {
+    const t = this._t;
+    const suggestion = this._suggestion;
+    const pairs = Object.entries(suggestion?.renames ?? {});
+    return html`
+      <div class="field">
+        <label class="name" for="rule-find">${t("rule_find")}</label>
+        <input
+          id="rule-find"
+          type="text"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-describedby="rule-find-hint"
+          .value=${this._find}
+          @input=${(event: InputEvent) => {
+            this._find = (event.target as HTMLInputElement).value;
+            this._ruleChanged();
+          }}
+        />
+        <span id="rule-find-hint" class="muted">${t("rule_find_hint")}</span>
+      </div>
+      <div class="field">
+        <label class="name" for="rule-replace">${t("rule_replace")}</label>
+        <input
+          id="rule-replace"
+          type="text"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-describedby="rule-replace-hint"
+          .value=${this._replace}
+          @input=${(event: InputEvent) => {
+            this._replace = (event.target as HTMLInputElement).value;
+            this._ruleChanged();
+          }}
+        />
+        <span id="rule-replace-hint" class="muted">${t("rule_replace_hint")}</span>
+      </div>
+      <label class="check">
+        <input
+          type="checkbox"
+          .checked=${this._regex}
+          @change=${(event: Event) => {
+            this._regex = (event.target as HTMLInputElement).checked;
+            this._ruleChanged();
+          }}
+        />
+        <span>${t("rule_regex")}</span>
+      </label>
+      <div class="live" aria-live="polite">
+        ${this._ruleError
+          ? html`<span class="hint bad">${this._ruleError}</span>`
+          : suggestion
+            ? html`<div class="field">
+                <strong>
+                  ${pairs.length === 0
+                    ? t("rule_none")
+                    : suggestion.matches === 1
+                      ? t("rule_count_1")
+                      : t("rule_count_n", { n: suggestion.matches })}
+                </strong>
+                ${pairs.length
+                  ? html`<ul class="pairs mono">
+                      ${pairs
+                        .slice(0, MAX_OPTIONS)
+                        .map(
+                          ([oldId, newId]) =>
+                            html`<li><span class="muted">${oldId} →</span> ${newId}</li>`,
+                        )}
+                      ${pairs.length > MAX_OPTIONS
+                        ? html`<li class="muted">
+                            ${t("more_renames", { n: pairs.length - MAX_OPTIONS })}
+                          </li>`
+                        : nothing}
+                    </ul>`
+                  : nothing}
+                ${suggestion.truncated
+                  ? html`<span class="hint bad">${t("rule_truncated", { n: pairs.length })}</span>`
+                  : nothing}
+                ${suggestion.invalid.length
+                  ? html`<span class="muted">
+                      ${t("rule_invalid", {
+                        list: suggestion.invalid
+                          .slice(0, 5)
+                          .map((entry) => entry.entity_id)
+                          .join(", "),
+                      })}
+                    </span>`
+                  : nothing}
+              </div>`
+            : nothing}
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn primary" ?disabled=${!pairs.length || !!this._busy}>
+          ${this._busy === "search" ? t("searching") : t("search")}
+        </button>
+      </div>
+    `;
+  }
+
+  private _renderOrphans(): TemplateResult {
+    const t = this._t;
+    const report = this._orphans;
+    return html`
+      <section class="card" aria-label=${t("orphans_title")}>
+        <div class="card-title">
+          <span>${t("orphans_title")}</span>
+          ${report
+            ? html`<span class="count">
+                ${report.summary.places === 1
+                  ? t("place_1")
+                  : t("places_n", { n: report.summary.places })}
+              </span>`
+            : nothing}
+        </div>
+        <div class="row muted">
+          ${this._busy === "orphans" || !report
+            ? t("searching")
+            : report.orphans.length
+              ? t("orphans_text")
+              : t("orphans_none")}
+        </div>
+        ${(report?.orphans ?? []).map(
+          (orphan) =>
+            html`<div class="orphan">
+              <div class="top">
+                <span class="mono">${orphan.entity_id}</span>
+                <button
+                  type="button"
+                  class="link"
+                  ?disabled=${!!this._busy}
+                  @click=${() => {
+                    this._orphan = orphan.entity_id;
+                    this._query = "";
+                    void this.updateComplete.then(() =>
+                      this.renderRoot.querySelector<HTMLInputElement>("#entity")?.focus(),
+                    );
+                  }}
+                >
+                  ${t("orphans_assign")}
+                </button>
+              </div>
+              ${orphan.sources.map(
+                (source) =>
+                  html`<span class="muted">
+                    ${this._sourceTitle(source)}:
+                    ${source.findings
+                      .slice(0, 3)
+                      .map((finding) => this._findingLabel(source, finding))
+                      .join(", ")}${source.findings.length > 3
+                      ? ` +${source.findings.length - 3}`
+                      : ""}
+                  </span>`,
+              )}
+            </div>`,
+        )}
+        ${report && !report.dashboards_readable
+          ? html`<div class="row muted">${t("dashboards_unreadable")}</div>`
+          : nothing}
+        ${report
+          ? html`<div class="row">
+              <button
+                type="button"
+                class="link"
+                ?disabled=${!!this._busy}
+                @click=${() => void this._loadOrphans()}
+              >
+                ${t("orphans_again")}
+              </button>
+            </div>`
+          : nothing}
+      </section>
     `;
   }
 
@@ -715,7 +1064,7 @@ export class RenameEverywherePanel extends LitElement {
     `;
   }
 
-  private _sourceTitle(source: Source): string {
+  private _sourceTitle(source: Pick<Source, "name" | "kind" | "title">): string {
     if (source.kind === "file") return source.name;
     const t = this._t;
     if (source.kind === "energy") return t("energy_settings");
@@ -726,7 +1075,7 @@ export class RenameEverywherePanel extends LitElement {
     return `${t("dashboard")} · ${title || (path === "lovelace" ? t("dashboard_default") : path)}`;
   }
 
-  private _findingLabel(source: Source, finding: Finding): string {
+  private _findingLabel(source: Pick<Source, "kind">, finding: Finding): string {
     const t = this._t;
     if (source.kind === "file") {
       const parts = [t("line", { n: finding.line ?? 0 })];
@@ -1095,8 +1444,15 @@ export class RenameEverywherePanel extends LitElement {
   }
 
   private _renderNotice(notice: Notice): TemplateResult {
+    const t = this._t;
+    const owner =
+      notice.kind === "area"
+        ? t("area")
+        : notice.kind === "assistant"
+          ? t("assistant")
+          : notice.integration;
     return html`<li>
-      ${notice.integration} · ${notice.title}<br />
+      ${owner} · ${notice.title}<br />
       <span class="mono">${notice.entity_ids.join(", ")}</span>
     </li>`;
   }
