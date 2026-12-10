@@ -109,6 +109,7 @@ def scan_text(
     for start, end, doubtful in iter_matches(pattern, text):
         old = text[start:end]
         where = "text"
+        key: str | None = None
         confidence: Confidence | None = Confidence.LIKELY
 
         if is_yaml and scalars is None:
@@ -120,6 +121,7 @@ def scan_text(
                 confidence, where = Confidence.UNCERTAIN, "comment"
             else:
                 confidence = _classify(scalar.value, old, scalar.key, scalar.is_key)
+                key = scalar.key
                 if confidence is Confidence.CERTAIN:
                     where = "key" if scalar.is_key else "value"
         elif any(c_start <= start and end <= c_end for c_start, c_end in comments):
@@ -148,6 +150,7 @@ def scan_text(
                 where=where,
                 snippet=snippet.strip(),
                 offset=start - line_starts[line] - indent,
+                key=key,
             )
         )
     return findings

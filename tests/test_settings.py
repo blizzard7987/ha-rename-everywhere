@@ -375,6 +375,7 @@ async def test_settings_of_other_integrations_are_reported_and_left_alone(
     assert preview["summary"]["notices"] == 2
     assert preview["notices"] == [
         {
+            "kind": "integration",
             "domain": "better_thermostat",
             "integration": "better_thermostat",
             "title": "Nursery heating",
@@ -382,6 +383,7 @@ async def test_settings_of_other_integrations_are_reported_and_left_alone(
             "places": 2,
         },
         {
+            "kind": "integration",
             "domain": "homekit",
             "integration": "HomeKit Bridge",
             "title": "Bridge",

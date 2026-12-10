@@ -48,3 +48,25 @@ undo:
 history:
 
 pending:
+
+orphans:
+
+suggest:
+  fields:
+    find:
+      required: true
+      example: sonoff_snzb_02d_
+      selector:
+        text:
+    replace:
+      example: ""
+      selector:
+        text:
+    regex:
+      default: false
+      selector:
+        boolean:
+    domain:
+      example: sensor
+      selector:
+        text:

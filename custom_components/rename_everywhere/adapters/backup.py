@@ -24,6 +24,8 @@ STATUS_DONE = "done"
 STATUS_ROLLED_BACK = "rolled_back"
 STATUS_UNDONE = "undone"
 
+_TEMPORARY = ".rename-everywhere-tmp"
+
 
 def new_job_id(now: datetime) -> str:
     """Return a job ID that sorts by time and is safe as a folder name."""
@@ -47,7 +49,7 @@ def read_text(config_dir: str | Path, name: str) -> str:
 def write_text(config_dir: str | Path, name: str, text: str) -> None:
     """Replace a file in one step, so a crash never leaves it half written."""
     path = safe_path(config_dir, name)
-    temporary = path.with_name(path.name + ".rename-everywhere-tmp")
+    temporary = path.with_name(path.name + _TEMPORARY)
     temporary.write_bytes(text.encode("utf-8"))
     with contextlib.suppress(OSError):
         shutil.copymode(path, temporary)
@@ -82,6 +84,48 @@ def backup_file(folder: Path, config_dir: str | Path, name: str) -> None:
     target = folder / "files" / name
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(safe_path(config_dir, name), target)
+
+
+def has_backup(folder: Path, name: str) -> bool:
+    """Tell whether the run kept the original of a file."""
+    return (folder / "files" / name).is_file()
+
+
+def remove_temporary(config_dir: str | Path, name: str) -> None:
+    """Remove what a write that never finished left next to a file."""
+    path = safe_path(config_dir, name)
+    with contextlib.suppress(OSError):
+        path.with_name(path.name + _TEMPORARY).unlink()
+
+
+def remove_job(folder: Path) -> None:
+    """Remove the folder of a run, and the folders above it once they are empty."""
+    shutil.rmtree(folder, ignore_errors=True)
+    for parent in (folder.parent, folder.parent.parent):
+        try:
+            parent.rmdir()
+        except OSError:
+            break
+
+
+def prune_jobs(config_dir: str | Path, keep: int) -> list[str]:
+    """Remove the oldest finished runs beyond ``keep``. Returns their IDs.
+
+    A run that never finished is kept whatever its age: its backup is the way back.
+    """
+    root = Path(config_dir) / JOBS_FOLDER
+    if not root.is_dir():
+        return []
+    finished: list[Path] = []
+    for folder in root.iterdir():
+        manifest = read_manifest(folder) if folder.is_dir() else None
+        if manifest and manifest.get("status") != STATUS_IN_PROGRESS:
+            finished.append(folder)
+    finished.sort(key=lambda folder: folder.name, reverse=True)
+    removed = finished[max(keep, 0) :]
+    for folder in removed:
+        remove_job(folder)
+    return [folder.name for folder in removed]
 
 
 def restore_file(folder: Path, config_dir: str | Path, name: str) -> None:

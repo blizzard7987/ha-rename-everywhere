@@ -36,6 +36,8 @@ class Finding:
     """The line the match is on, for display."""
     offset: int = 0
     """Where the match starts inside ``snippet``."""
+    key: str | None = None
+    """The YAML key the value belongs to, where that is known."""
 
 
 @dataclass(frozen=True, slots=True)

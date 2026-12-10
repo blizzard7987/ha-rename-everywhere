@@ -7,7 +7,9 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.rename_everywhere.const import (
+    CONF_KEEP_RUNS,
     CONF_SHOW_IN_SIDEBAR,
+    DEFAULT_KEEP_RUNS,
     DOMAIN,
     PANEL_URL,
     PANEL_URL_PATH,
@@ -41,9 +43,9 @@ async def test_configure_shows_the_current_setting_and_where_the_page_is(
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "init"
     assert result["description_placeholders"] == {"page": PANEL_URL}
-    (field,) = result["data_schema"].schema
-    assert field == CONF_SHOW_IN_SIDEBAR
-    assert field.default() is True
+    shown, kept = result["data_schema"].schema
+    assert (shown, shown.default()) == (CONF_SHOW_IN_SIDEBAR, True)
+    assert (kept, kept.default()) == (CONF_KEEP_RUNS, DEFAULT_KEEP_RUNS)
 
 
 async def test_hiding_takes_the_entry_out_of_the_sidebar_but_keeps_the_page(
@@ -58,7 +60,7 @@ async def test_hiding_takes_the_entry_out_of_the_sidebar_but_keeps_the_page(
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {CONF_SHOW_IN_SIDEBAR: False}
+    assert entry.options == {CONF_SHOW_IN_SIDEBAR: False, CONF_KEEP_RUNS: DEFAULT_KEEP_RUNS}
     panel = hass.data[DATA_PANELS][PANEL_URL_PATH]
     assert panel.sidebar_title is None
     assert panel.sidebar_icon is None

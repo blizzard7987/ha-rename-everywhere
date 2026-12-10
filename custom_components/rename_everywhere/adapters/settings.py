@@ -25,6 +25,7 @@ from typing import Any
 
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 
 from ..const import DOMAIN
@@ -55,13 +56,20 @@ class Setting:
 
 @dataclass(frozen=True, slots=True)
 class Notice:
-    """A config entry of another integration that holds one of the IDs."""
+    """A setting that holds one of the IDs and is not ours to change.
+
+    Mostly a config entry of another integration. Also an area or a voice
+    assistant: Home Assistant keeps the sensors of an area and the engines of an
+    assistant by entity ID.
+    """
 
     domain: str
     integration: str
     title: str
     entity_ids: tuple[str, ...]
     places: int
+    kind: str = "integration"
+    """``integration``, ``area`` or ``assistant``."""
 
 
 def is_setting(name: str) -> bool:
@@ -265,4 +273,62 @@ async def async_find_notices(hass: HomeAssistant, renames: Mapping[str, str]) ->
                 )
             )
     notices.sort(key=lambda notice: (notice.integration.lower(), notice.title.lower()))
-    return notices
+    return [*notices, *_area_notices(hass, renames), *_assistant_notices(hass, renames)]
+
+
+def _area_notices(hass: HomeAssistant, renames: Mapping[str, str]) -> list[Notice]:
+    """Areas whose temperature or humidity sensor is one of the old IDs.
+
+    Home Assistant follows a rename there from 2026.12 on. Before that the area
+    keeps the old ID until the sensor is picked again.
+    """
+    notices: list[Notice] = []
+    try:
+        for area in ar.async_get(hass).areas.values():
+            used = sorted(
+                {
+                    entity_id
+                    for entity_id in (
+                        getattr(area, "temperature_entity_id", None),
+                        getattr(area, "humidity_entity_id", None),
+                    )
+                    if entity_id in renames
+                }
+            )
+            if used:
+                notices.append(Notice("area", "", area.name, tuple(used), len(used), "area"))
+    except Exception:  # never let it break the preview
+        _LOGGER.debug("Could not search the areas", exc_info=True)
+    return sorted(notices, key=lambda notice: notice.title.lower())
+
+
+def _assistant_notices(hass: HomeAssistant, renames: Mapping[str, str]) -> list[Notice]:
+    """Voice assistants that use one of the old IDs as an engine."""
+    if "assist_pipeline" not in hass.config.components:
+        return []
+    notices: list[Notice] = []
+    try:
+        from homeassistant.components.assist_pipeline import async_get_pipelines
+
+        for pipeline in async_get_pipelines(hass):
+            used = sorted(
+                {
+                    value
+                    for field in (
+                        "conversation_engine",
+                        "stt_engine",
+                        "tts_engine",
+                        "wake_word_entity",
+                    )
+                    if (value := getattr(pipeline, field, None)) in renames
+                }
+            )
+            if used:
+                notices.append(
+                    Notice(
+                        "assist_pipeline", "", pipeline.name, tuple(used), len(used), "assistant"
+                    )
+                )
+    except Exception:  # internal API
+        _LOGGER.debug("Could not search the voice assistants", exc_info=True)
+    return sorted(notices, key=lambda notice: notice.title.lower())

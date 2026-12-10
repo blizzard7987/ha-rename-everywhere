@@ -103,7 +103,7 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
                 "kind": "file",
                 "title": "",
                 "action_calls": change.action_calls,
-                "findings": [_finding(i, f) for i, f in enumerate(change.findings)],
+                "findings": [finding_as_dict(i, f) for i, f in enumerate(change.findings)],
                 "warnings": [
                     {
                         "entity_id": entity_id,
@@ -125,7 +125,7 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
                 "kind": kind,
                 "title": title,
                 "action_calls": change.action_calls,
-                "findings": [_tree_finding(i, f) for i, f in enumerate(change.findings)],
+                "findings": [tree_finding_as_dict(i, f) for i, f in enumerate(change.findings)],
                 "warnings": [],
             }
         )
@@ -157,6 +157,7 @@ def as_response(preview: Preview, plan_id: str | None = None) -> dict[str, Any]:
 def notice_as_dict(notice: Notice) -> dict[str, Any]:
     """Turn a notice about another integration into plain data."""
     return {
+        "kind": notice.kind,
         "domain": notice.domain,
         "integration": notice.integration,
         "title": notice.title,
@@ -165,7 +166,7 @@ def notice_as_dict(notice: Notice) -> dict[str, Any]:
     }
 
 
-def _finding(index: int, finding: Finding) -> dict[str, Any]:
+def finding_as_dict(index: int, finding: Finding) -> dict[str, Any]:
     return {
         "index": index,
         "line": finding.line,
@@ -179,7 +180,7 @@ def _finding(index: int, finding: Finding) -> dict[str, Any]:
     }
 
 
-def _tree_finding(index: int, finding: TreeFinding) -> dict[str, Any]:
+def tree_finding_as_dict(index: int, finding: TreeFinding) -> dict[str, Any]:
     return {
         "index": index,
         "path": [str(step) for step in finding.path],

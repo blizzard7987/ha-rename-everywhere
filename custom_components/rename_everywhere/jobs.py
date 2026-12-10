@@ -4,7 +4,7 @@ Applying follows a fixed order and can put everything back at every step:
 
 1. Work out the new state of every file and dashboard. A source that changed
    since the preview stops the run before anything is written.
-2. Write the manifest and back up every source that will change.
+2. Back up every source that will change.
 3. Write the files, then run Home Assistant's configuration check. New errors
    put the files back.
 4. Rename the entities in the registry.
@@ -15,11 +15,18 @@ Applying follows a fixed order and can put everything back at every step:
 
 A run can also follow a rename the user made elsewhere. Then step 4 has happened
 already and the rest is the same.
+
+Every run keeps a log in its folder, the manifest. It is written when the run
+begins and again before every step, with the name of that step. If Home
+Assistant stops in the middle, the log is still marked as in progress at the next
+start. A repair then offers to put everything back, which works from what is
+found on disk and in the registry and not from the step the log names.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import secrets
 from collections.abc import Mapping
@@ -29,6 +36,8 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .adapters import backup
@@ -41,12 +50,13 @@ from .adapters.settings import (
     is_setting,
 )
 from .adapters.system import RELOAD_OK, RELOAD_SKIPPED, async_config_errors, async_reload_all
-from .const import DOMAIN
+from .const import DEFAULT_KEEP_RUNS, DOMAIN
 from .engine.models import TreeFinding
 from .engine.planner import (
     Plan,
     apply_text_change,
     apply_tree_change,
+    check_renames,
     finding_key,
     select,
     text_digest,
@@ -65,6 +75,25 @@ SETTINGS_GROUP = "settings"
 REVERT_TRIES = 10
 REVERT_PAUSE = 0.2
 
+# The steps of a run in their order. The run log names the one that was reached.
+STEP_LOCK = "lock"
+STEP_SOURCES = "sources"
+STEP_PRECHECK = "precheck"
+STEP_BACKUP = "backup"
+STEP_BEGUN = "begun"
+STEP_FILES = "files"
+STEP_CONFIG_CHECK = "config_check"
+STEP_REGISTRY = "registry"
+STEP_DASHBOARDS = "dashboards"
+STEP_SETTINGS = "settings"
+STEP_RELOAD = "reload"
+STEP_VERIFY = "verify"
+# Up to and including the backup nothing in the configuration has changed.
+STEPS_WITHOUT_CHANGES = frozenset({STEP_LOCK, STEP_SOURCES, STEP_PRECHECK, STEP_BACKUP})
+
+ISSUE_INTERRUPTED = "interrupted_run"
+INTERRUPTED_PREFIX = "interrupted_"
+
 PLAN_LIFETIME = timedelta(hours=24)
 MAX_PLANS = 20
 MANIFEST_VERSION = 1
@@ -79,8 +108,9 @@ def _error(key: str, **placeholders: str) -> HomeAssistantError:
 class RenameManager:
     """Holds the previews and runs one rename at a time."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, keep_runs: int = DEFAULT_KEEP_RUNS) -> None:
         self.hass = hass
+        self.keep_runs = keep_runs
         self._plans: dict[str, tuple[datetime, Preview]] = {}
         self._lock = asyncio.Lock()
         self._own_steps: set[tuple[str, str]] = set()
@@ -135,9 +165,42 @@ class RenameManager:
             if preview.problems:
                 raise _error("plan_has_problems")
             self._own_steps.clear()
-            result = await self._apply(
-                preview.plan, include_uncertain, skip or {}, preview.already_renamed
-            )
+            # The run log starts with the run, so a crash at any point leaves a trace.
+            job_id = backup.new_job_id(dt_util.now())
+            folder = backup.job_dir(self.hass.config.config_dir, job_id)
+            manifest: dict[str, Any] = {
+                "version": MANIFEST_VERSION,
+                "job_id": job_id,
+                "created": dt_util.utcnow().isoformat(),
+                "status": backup.STATUS_IN_PROGRESS,
+                "renames": dict(preview.plan.renames),
+                "already_renamed": preview.already_renamed,
+                "places": 0,
+                "files": [],
+                "dashboards": [],
+                "settings": [],
+                "registry_steps": [],
+                "entities": {},
+            }
+            await self._mark(folder, manifest, STEP_LOCK)
+            try:
+                result = await self._apply(
+                    preview.plan,
+                    include_uncertain,
+                    skip or {},
+                    preview.already_renamed,
+                    folder,
+                    manifest,
+                )
+            except Exception:
+                if manifest["step"] in STEPS_WITHOUT_CHANGES:
+                    # Refused before anything was changed: there is no run to keep.
+                    await self.hass.async_add_executor_job(backup.remove_job, folder)
+                elif manifest["status"] == backup.STATUS_IN_PROGRESS:
+                    # Failed in a way nothing here expects. Offer the way back now
+                    # and not only after the next start.
+                    self._async_raise_interrupted(manifest)
+                raise
             del self._plans[plan_id]
             if self.watcher is not None:
                 self.watcher.async_resolved(dict(preview.plan.renames))
@@ -148,16 +211,20 @@ class RenameManager:
         plan: Plan,
         include_uncertain: bool,
         skip: Mapping[str, list[int]],
-        already_renamed: bool = False,
+        already_renamed: bool,
+        folder: Path,
+        manifest: dict[str, Any],
     ) -> dict[str, Any]:
         hass = self.hass
         config_dir = hass.config.config_dir
+        job_id = manifest["job_id"]
 
         def _skip_keys(name: str, findings: tuple[Any, ...]) -> set[tuple[Any, ...]]:
             indexes = set(skip.get(name, ()))
             return {finding_key(f) for i, f in enumerate(findings) if i in indexes}
 
         # 1. New state of every source. Nothing is written yet.
+        await self._mark(folder, manifest, STEP_SOURCES)
         places = 0
 
         def _new_texts() -> dict[str, str]:
@@ -220,46 +287,54 @@ class RenameManager:
                     select(change.findings, include_uncertain=include_uncertain, skip=keys)
                 )
 
+        # The IDs may have changed since the preview: checked again right before the run.
+        await self._mark(folder, manifest, STEP_PRECHECK)
+        registry = er.async_get(hass)
+        known = set(registry.entities) | set(hass.states.async_entity_ids())
+        if check_renames(plan.renames, known, already_renamed=already_renamed):
+            raise _error("plan_has_problems")
         errors_before = set(await async_config_errors(hass)) if texts else set()
 
-        # 2. Manifest and backup.
-        job_id = backup.new_job_id(dt_util.now())
-        folder = backup.job_dir(config_dir, job_id)
-        manifest: dict[str, Any] = {
-            "version": MANIFEST_VERSION,
-            "job_id": job_id,
-            "created": dt_util.utcnow().isoformat(),
-            "status": backup.STATUS_IN_PROGRESS,
-            "renames": dict(plan.renames),
-            "already_renamed": already_renamed,
-            "places": places,
-            "files": [
-                {
-                    "name": name,
-                    "before": plan.change_for(name).digest,
-                    "after": text_digest(new),
-                }
-                for name, new in texts.items()
-            ],
-            "dashboards": [
-                {"name": name, "before": tree_digest(before), "after": tree_digest(after)}
-                for name, (_, before, after) in boards.items()
-            ],
-            "settings": [
-                {
-                    "name": name,
-                    "kind": setting.kind,
-                    "title": setting.title,
-                    "before": tree_digest(setting.data),
-                    "after": None,
-                }
-                for name, (setting, _) in settings.items()
-            ],
-            "registry_steps": [],
-        }
+        # 2. Backup. The run log gets everything a roll back after a crash needs.
+        manifest.update(
+            {
+                "places": places,
+                "files": [
+                    {
+                        "name": name,
+                        "before": plan.change_for(name).digest,
+                        "after": text_digest(new),
+                    }
+                    for name, new in texts.items()
+                ],
+                "dashboards": [
+                    {"name": name, "before": tree_digest(before), "after": tree_digest(after)}
+                    for name, (_, before, after) in boards.items()
+                ],
+                "settings": [
+                    {
+                        "name": name,
+                        "kind": setting.kind,
+                        "title": setting.title,
+                        "before": tree_digest(setting.data),
+                        "after": None,
+                    }
+                    for name, (setting, _) in settings.items()
+                ],
+                # The registry's own ID of every entity: it stays when the entity ID
+                # changes, so the way back does not depend on how far the run got.
+                "entities": {}
+                if already_renamed
+                else {
+                    old: entry.id
+                    for old in plan.renames
+                    if (entry := registry.async_get(old)) is not None
+                },
+            }
+        )
+        await self._mark(folder, manifest, STEP_BACKUP)
 
         def _prepare() -> None:
-            backup.write_manifest(folder, manifest)
             for name in texts:
                 backup.backup_file(folder, config_dir, name)
             for index, (name, (_, before, _after)) in enumerate(boards.items()):
@@ -267,7 +342,11 @@ class RenameManager:
             for index, (name, (setting, _)) in enumerate(settings.items()):
                 backup.backup_data(folder, index, name, setting.data, SETTINGS_GROUP)
 
-        await hass.async_add_executor_job(_prepare)
+        try:
+            await hass.async_add_executor_job(_prepare)
+        except OSError as err:
+            raise _error("write_failed", detail=str(err)) from err
+        await self._mark(folder, manifest, STEP_BEGUN)
 
         def _restore_files() -> None:
             for name in texts:
@@ -294,12 +373,14 @@ class RenameManager:
             for name, new in texts.items():
                 backup.write_text(config_dir, name, new)
 
+        await self._mark(folder, manifest, STEP_FILES)
         try:
             await hass.async_add_executor_job(_write_files)
         except OSError as err:
             await _roll_back([])
             raise _error("write_failed", detail=str(err)) from err
 
+        await self._mark(folder, manifest, STEP_CONFIG_CHECK)
         if texts:
             new_errors = [e for e in await async_config_errors(hass) if e not in errors_before]
             if new_errors:
@@ -307,6 +388,7 @@ class RenameManager:
                 raise _error("config_check_failed", errors="\n".join(new_errors[:5]))
 
         # 4. Registry. Nothing to do when the user renamed the entities already.
+        await self._mark(folder, manifest, STEP_REGISTRY)
         try:
             steps = (
                 []
@@ -319,6 +401,7 @@ class RenameManager:
         manifest["registry_steps"] = [list(step) for step in steps]
 
         # 5. Dashboards.
+        await self._mark(folder, manifest, STEP_DASHBOARDS)
         saved: list[tuple[Any, Any]] = []
         try:
             for dashboard, before, after in boards.values():
@@ -335,6 +418,7 @@ class RenameManager:
 
         # Helpers, energy, persons. Home Assistant may have followed the rename
         # in some of them just now; what it did is left alone.
+        await self._mark(folder, manifest, STEP_SETTINGS)
         written: list[str] = []
         try:
             if settings:
@@ -357,6 +441,7 @@ class RenameManager:
             raise _error("setting_failed", detail=str(err)) from err
 
         # 6. Reload.
+        await self._mark(folder, manifest, STEP_RELOAD)
         reload_state, reload_failed = (
             await async_reload_all(hass) if texts else (RELOAD_SKIPPED, [])
         )
@@ -364,22 +449,28 @@ class RenameManager:
 
         # 7. Search again: only the places that were left out on purpose may remain.
         # With a swap every new ID is also an old one, so a second search says nothing.
+        await self._mark(folder, manifest, STEP_VERIFY)
         places_left = plan.count() - places
         verified: bool | None = None
         notices_left: list[dict[str, Any]] | None = None
         if not set(plan.renames) & set(plan.renames.values()):
-            again = await async_collect(hass, plan.renames, already_renamed=already_renamed)
-            found = again.plan.count()
-            notices_left = [notice_as_dict(notice) for notice in again.notices]
-            # Fewer is fine: Home Assistant follows some helpers whatever was chosen.
-            verified = found <= places_left
-            if not verified:
-                _LOGGER.warning(
-                    "After the rename %s places still use an old ID, expected %s",
-                    found,
-                    places_left,
-                )
-            places_left = found
+            try:
+                again = await async_collect(hass, plan.renames, already_renamed=already_renamed)
+            except Exception:
+                # The run itself is complete. Do not lose it over the check.
+                _LOGGER.exception("Could not search again after the rename")
+            else:
+                found = again.plan.count()
+                notices_left = [notice_as_dict(notice) for notice in again.notices]
+                # Fewer is fine: Home Assistant follows some helpers whatever was chosen.
+                verified = found <= places_left
+                if not verified:
+                    _LOGGER.warning(
+                        "After the rename %s places still use an old ID, expected %s",
+                        found,
+                        places_left,
+                    )
+                places_left = found
         # What the settings look like now, so an undo can tell a later change.
         for index, name in enumerate(settings):
             left = await async_load_setting(hass, name)
@@ -428,6 +519,8 @@ class RenameManager:
                 raise _error("unknown_job")
             if manifest["status"] not in (backup.STATUS_DONE, backup.STATUS_IN_PROGRESS):
                 raise _error("job_not_undoable", status=manifest["status"])
+            # A run that never finished: Home Assistant stopped in the middle of it.
+            interrupted = manifest["status"] == backup.STATUS_IN_PROGRESS
 
             # A source is ours to restore if it still looks as we left it, or as it
             # was before (an interrupted run may not have reached it).
@@ -465,7 +558,9 @@ class RenameManager:
             for index, entry in enumerate(manifest.get("settings", [])):
                 setting = await async_load_setting(hass, entry["name"])
                 digest = tree_digest(setting.data) if setting is not None else ""
-                if digest == entry["after"] or (force and setting is not None):
+                # An interrupted run never noted what it left behind. Its settings
+                # go back to the backup wherever they differ from it.
+                if setting is not None and (digest == entry["after"] or interrupted or force):
                     settings.append((index, entry))
                 elif digest != entry["before"]:
                     conflicts.append(entry.get("title") or entry["name"])
@@ -476,8 +571,11 @@ class RenameManager:
                 files = [entry["name"] for entry in manifest["files"]]
 
             def _restore() -> list[Any]:
+                for entry in manifest["files"]:
+                    backup.remove_temporary(config_dir, entry["name"])
                 for name in files:
-                    backup.restore_file(folder, config_dir, name)
+                    if backup.has_backup(folder, name):
+                        backup.restore_file(folder, config_dir, name)
                 return [backup.read_backup_data(folder, index) for index, _ in boards]
 
             originals = await hass.async_add_executor_job(_restore)
@@ -486,14 +584,21 @@ class RenameManager:
 
             steps = [tuple(step) for step in manifest.get("registry_steps", [])]
             self._own_steps.clear()
-            not_restored = async_revert_steps(hass, steps, self._note_own_step)
+            if interrupted:
+                not_restored = self._rename_back(manifest.get("entities") or {})
+            else:
+                not_restored = async_revert_steps(hass, steps, self._note_own_step)
 
             # Home Assistant follows the IDs back in some helpers by itself.
             def _settings_before() -> dict[str, Any]:
-                return {
-                    entry["name"]: backup.read_backup_data(folder, index, SETTINGS_GROUP)
-                    for index, entry in settings
-                }
+                before: dict[str, Any] = {}
+                for index, entry in settings:
+                    # A run that stopped while it wrote its backup has changed nothing.
+                    with contextlib.suppress(OSError, ValueError):
+                        before[entry["name"]] = backup.read_backup_data(
+                            folder, index, SETTINGS_GROUP
+                        )
+                return before
 
             await self._restore_settings(await hass.async_add_executor_job(_settings_before))
 
@@ -501,13 +606,17 @@ class RenameManager:
                 await async_reload_all(hass) if files else (RELOAD_SKIPPED, [])
             )
             manifest["reload_after_undo"] = reload_state
-            await self._finish(folder, manifest, backup.STATUS_UNDONE)
+            status = backup.STATUS_ROLLED_BACK if interrupted else backup.STATUS_UNDONE
+            if interrupted:
+                manifest["interrupted"] = True
+                ir.async_delete_issue(hass, DOMAIN, f"{INTERRUPTED_PREFIX}{job_id}")
+            await self._finish(folder, manifest, status)
             if manifest.get("already_renamed") and self.watcher is not None:
                 # The entities keep their new IDs, so the references are open again.
                 self.watcher.async_reopen(dict(manifest.get("renames", {})))
             return {
                 "job_id": job_id,
-                "status": backup.STATUS_UNDONE,
+                "status": status,
                 "files_restored": files,
                 "dashboards_restored": [manifest["dashboards"][i]["name"] for i, _ in boards],
                 "settings_restored": [
@@ -535,6 +644,8 @@ class RenameManager:
                     "status": m.get("status"),
                     "renames": m.get("renames", {}),
                     "already_renamed": m.get("already_renamed", False),
+                    "interrupted": m.get("status") == backup.STATUS_IN_PROGRESS
+                    or bool(m.get("interrupted")),
                     "places": m.get("places", 0),
                     "files": [f["name"] for f in m.get("files", [])],
                     "dashboards": [d["name"] for d in m.get("dashboards", [])],
@@ -564,7 +675,76 @@ class RenameManager:
             except Exception:
                 _LOGGER.exception("Could not restore %s", name)
 
+    # --------------------------------------------------------------- recovery
+
+    async def async_check_interrupted(self) -> None:
+        """Raise a repair for every run that never finished.
+
+        Called when the integration starts. No run can be under way then, so a run
+        log that is still marked as in progress belongs to a run that was cut off.
+        """
+        config_dir = self.hass.config.config_dir
+        manifests = await self.hass.async_add_executor_job(backup.list_manifests, config_dir)
+        for manifest in manifests:
+            if manifest.get("status") == backup.STATUS_IN_PROGRESS and manifest.get("job_id"):
+                self._async_raise_interrupted(manifest)
+        await self.hass.async_add_executor_job(backup.prune_jobs, config_dir, self.keep_runs)
+
+    @callback
+    def _async_raise_interrupted(self, manifest: Mapping[str, Any]) -> None:
+        renames = list((manifest.get("renames") or {}).items())
+        listed = ", ".join(f"`{old}` → `{new}`" for old, new in renames[:3])
+        if len(renames) > 3:
+            listed += f" … (+{len(renames) - 3})"
+        started = dt_util.parse_datetime(str(manifest.get("created") or ""))
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"{INTERRUPTED_PREFIX}{manifest['job_id']}",
+            is_fixable=True,
+            is_persistent=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_INTERRUPTED,
+            translation_placeholders={
+                "renames": listed or "-",
+                "started": f"{dt_util.as_local(started):%Y-%m-%d %H:%M}" if started else "-",
+            },
+            data={"job": manifest["job_id"]},
+        )
+
+    @callback
+    def _rename_back(self, entities: Mapping[str, str]) -> list[tuple[str, str]]:
+        """Give every entity of an interrupted run its old ID again.
+
+        ``entities`` maps the old ID to the registry's own ID of the entity. Where
+        the entity stands now does not matter: it may be on its new ID, on a
+        temporary one of a swap, or never have moved. Returns what could not be
+        renamed back, as pairs of old and current ID.
+        """
+        registry = er.async_get(self.hass)
+
+        def _astray() -> dict[str, str]:
+            return {
+                entry.entity_id: old
+                for old, entry_id in entities.items()
+                if (entry := registry.async_get(entry_id)) is not None and entry.entity_id != old
+            }
+
+        try:
+            async_rename_entities(self.hass, _astray(), self._note_own_step)
+        except RegistryRenameError:
+            _LOGGER.exception("Could not rename back after an interrupted run")
+        return [(old, current) for current, old in _astray().items()]
+
+    async def _mark(self, folder: Path, manifest: dict[str, Any], step: str) -> None:
+        """Note in the run log which step begins."""
+        manifest["step"] = step
+        await self.hass.async_add_executor_job(backup.write_manifest, folder, manifest)
+
     async def _finish(self, folder: Path, manifest: dict[str, Any], status: str) -> None:
         manifest["status"] = status
         manifest["finished"] = dt_util.utcnow().isoformat()
         await self.hass.async_add_executor_job(backup.write_manifest, folder, manifest)
+        await self.hass.async_add_executor_job(
+            backup.prune_jobs, self.hass.config.config_dir, self.keep_runs
+        )

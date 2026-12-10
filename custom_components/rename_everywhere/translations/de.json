@@ -16,7 +16,11 @@
         "title": "Rename Everywhere",
         "description": "Die Seite bleibt unter [{page}]({page}) erreichbar, auch ohne Eintrag in der Seitenleiste.",
         "data": {
-          "show_in_sidebar": "In der Seitenleiste anzeigen"
+          "show_in_sidebar": "In der Seitenleiste anzeigen",
+          "keep_runs": "Aufbewahrte Läufe"
+        },
+        "data_description": {
+          "keep_runs": "Die neuesten Läufe behalten ihre Sicherung und lassen sich rückgängig machen. Ältere werden entfernt."
         }
       }
     }
@@ -83,6 +87,32 @@
     "pending": {
       "name": "Offene Umbenennungen auflisten",
       "description": "Liefert die Entitäten, die außerhalb von Rename Everywhere umbenannt wurden und deren alte ID noch an Stellen verwendet wird."
+    },
+    "orphans": {
+      "name": "Verwaiste Verweise suchen",
+      "description": "Listet jede Stelle auf, die eine Entitäts-ID nennt, zu der es keine Entität gibt. Es wird nichts geändert."
+    },
+    "suggest": {
+      "name": "Umbenennungen nach Muster vorschlagen",
+      "description": "Wendet eine Regel aus Suchen und Ersetzen auf die Entitäts-IDs an und liefert die Umbenennungen, die daraus entstehen, fertig für die Vorschau. Es wird nichts geändert.",
+      "fields": {
+        "find": {
+          "name": "Suchen nach",
+          "description": "Text im Teil der ID nach dem Punkt."
+        },
+        "replace": {
+          "name": "Ersetzen durch",
+          "description": "Was an seine Stelle tritt. Bei einem regulären Ausdruck steht \\1 für die erste Gruppe."
+        },
+        "regex": {
+          "name": "Regulärer Ausdruck",
+          "description": "Den Suchtext als regulären Ausdruck lesen."
+        },
+        "domain": {
+          "name": "Domain",
+          "description": "Nur Entitäten dieser Domain, zum Beispiel sensor."
+        }
+      }
     }
   },
   "exceptions": {
@@ -124,6 +154,9 @@
     },
     "undo_conflict": {
       "message": "Es wurde nichts zurückgestellt, weil diese Quellen nach der Umbenennung bearbeitet wurden: {sources}. Mit force wird die Sicherung trotzdem zurückgespielt."
+    },
+    "invalid_pattern": {
+      "message": "Diese Regel lässt sich nicht verwenden: {detail}"
     }
   },
   "issues": {
@@ -162,6 +195,26 @@
         },
         "abort": {
           "nothing_left": "Keine Stelle verwendet die alte ID mehr, oder die ID ist wieder vergeben. Es gibt nichts anzupassen.",
+          "failed": "Das hat nicht geklappt. {error}",
+          "not_loaded": "Rename Everywhere ist nicht geladen. Bitte die Integration neu laden und noch einmal versuchen."
+        }
+      }
+    },
+    "interrupted_run": {
+      "title": "Eine Umbenennung wurde unterbrochen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Unterbrochene Umbenennung zurückstellen",
+            "description": "Die Umbenennung {renames}, begonnen am {started}, ist nie fertig geworden. Vermutlich wurde Home Assistant mittendrin beendet. Dateien, Dashboards, Helfer oder die Entitäts-ID können halb geändert sein.\n\nMit der Bestätigung wird alles auf den Stand vor diesem Lauf zurückgestellt. Der Lauf hat jedes Original gesichert, bevor er etwas geändert hat."
+          },
+          "confirm_force": {
+            "title": "Unterbrochene Umbenennung zurückstellen",
+            "description": "Diese Quellen wurden bearbeitet, seit der Lauf abgebrochen ist: {sources}.\n\nMit der Bestätigung wird die Sicherung trotzdem zurückgespielt. Die Änderungen seither gehen verloren."
+          }
+        },
+        "abort": {
+          "already_done": "Dieser Lauf wurde bereits zurückgestellt.",
           "failed": "Das hat nicht geklappt. {error}",
           "not_loaded": "Rename Everywhere ist nicht geladen. Bitte die Integration neu laden und noch einmal versuchen."
         }

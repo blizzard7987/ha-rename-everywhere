@@ -16,7 +16,11 @@
         "title": "Rename Everywhere",
         "description": "The page stays available at [{page}]({page}) when it has no entry in the sidebar.",
         "data": {
-          "show_in_sidebar": "Show in sidebar"
+          "show_in_sidebar": "Show in sidebar",
+          "keep_runs": "Runs to keep"
+        },
+        "data_description": {
+          "keep_runs": "The newest runs keep their backup and can be undone. Older ones are removed."
         }
       }
     }
@@ -83,6 +87,32 @@
     "pending": {
       "name": "List renames waiting for an update",
       "description": "Returns the entities that were renamed outside Rename Everywhere and still have places using their old ID."
+    },
+    "orphans": {
+      "name": "Find references to missing entities",
+      "description": "Lists every place that names an entity ID which belongs to no entity. Nothing is changed."
+    },
+    "suggest": {
+      "name": "Suggest renames from a rule",
+      "description": "Applies a search-and-replace rule to the entity IDs and returns the renames it would make, ready to hand to the preview. Nothing is changed.",
+      "fields": {
+        "find": {
+          "name": "Search for",
+          "description": "Text in the part of the ID after the dot."
+        },
+        "replace": {
+          "name": "Replace with",
+          "description": "What takes its place. With a regular expression, \\1 stands for the first group."
+        },
+        "regex": {
+          "name": "Regular expression",
+          "description": "Read the search text as a regular expression."
+        },
+        "domain": {
+          "name": "Domain",
+          "description": "Only entities of this domain, for example sensor."
+        }
+      }
     }
   },
   "exceptions": {
@@ -124,6 +154,9 @@
     },
     "undo_conflict": {
       "message": "Nothing was put back, because these were edited after the rename: {sources}. Use force to restore the backup anyway."
+    },
+    "invalid_pattern": {
+      "message": "This rule cannot be used: {detail}"
     }
   },
   "issues": {
@@ -162,6 +195,26 @@
         },
         "abort": {
           "nothing_left": "No place uses the old ID any more, or the ID is in use again. There is nothing to update.",
+          "failed": "That did not work. {error}",
+          "not_loaded": "Rename Everywhere is not loaded. Reload the integration and try again."
+        }
+      }
+    },
+    "interrupted_run": {
+      "title": "A rename was interrupted",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Put back the interrupted rename",
+            "description": "The rename {renames}, started {started}, never finished. Home Assistant was probably stopped in the middle of it. Files, dashboards, helpers or the entity ID may be half changed.\n\nConfirm to put everything back to the state before that run. The run kept a backup of every original before it changed anything."
+          },
+          "confirm_force": {
+            "title": "Put back the interrupted rename",
+            "description": "These were edited after the run stopped: {sources}.\n\nConfirm to restore the backup anyway. The edits made since then are lost."
+          }
+        },
+        "abort": {
+          "already_done": "This run has been put back already.",
           "failed": "That did not work. {error}",
           "not_loaded": "Rename Everywhere is not loaded. Reload the integration and try again."
         }
