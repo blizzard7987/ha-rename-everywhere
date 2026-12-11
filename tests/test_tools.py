@@ -1,5 +1,6 @@
 """The two tools next to renaming: looking for orphans and renaming by a rule."""
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -239,10 +240,11 @@ async def test_a_voice_assistant_that_uses_the_entity_is_reported(
             tts_engine=None,
         ),
     ]
+    # The real component needs packages a plain test environment does not have,
+    # so a stand-in takes its place for the one function that is used.
     hass.config.components.add("assist_pipeline")
-    with patch(
-        "homeassistant.components.assist_pipeline.async_get_pipelines", return_value=pipelines
-    ):
+    stand_in = SimpleNamespace(async_get_pipelines=lambda hass: pipelines)
+    with patch.dict(sys.modules, {"homeassistant.components.assist_pipeline": stand_in}):
         preview = await _call(hass, "preview", renames={TEMPERATURE: RENAMED[TEMPERATURE]})
 
     assert preview["notices"] == [

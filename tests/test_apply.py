@@ -415,6 +415,6 @@ async def test_history_lists_runs_newest_first(hass: HomeAssistant, setup: None)
 
     jobs = (await _call(hass, "history"))["jobs"]
 
-    assert {job["job_id"] for job in jobs} == {first["job_id"], second["job_id"]}
-    assert [job["job_id"] for job in jobs] == sorted((j["job_id"] for j in jobs), reverse=True)
+    # By when they began. Their IDs sort by the second only, and both can fall into one.
+    assert [job["job_id"] for job in jobs] == [second["job_id"], first["job_id"]]
     assert all(job["status"] == "done" for job in jobs)

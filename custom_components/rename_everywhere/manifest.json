@@ -2,6 +2,8 @@
   "domain": "rename_everywhere",
   "name": "Rename Everywhere",
   "after_dependencies": [
+    "assist_pipeline",
+    "energy",
     "frontend",
     "http",
     "lovelace",

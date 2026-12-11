@@ -98,10 +98,12 @@ class World:
         root = self.config_dir / ".rename_everywhere" / "jobs"
         if not root.is_dir():
             return []
-        return [
+        manifests = [
             json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-            for folder in sorted(root.iterdir())
+            for folder in root.iterdir()
         ]
+        # Oldest first. The folder names sort by the second only.
+        return sorted(manifests, key=lambda manifest: manifest["created"])
 
     def issues(self) -> list[ir.IssueEntry]:
         return [
