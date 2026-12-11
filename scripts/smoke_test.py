@@ -795,6 +795,11 @@ def main() -> int:
     finally:
         instance.close()
         if failed:
+            # What Home Assistant itself said, for a run nobody can look into afterwards.
+            console = (config_dir / "console.log").read_text(encoding="utf-8", errors="replace")
+            print("Last lines Home Assistant printed:")
+            for line in console.splitlines()[-15:]:
+                print(f"  {line}")
             print(f"Configuration folder kept for inspection: {config_dir}")
         else:
             shutil.rmtree(config_dir, ignore_errors=True)

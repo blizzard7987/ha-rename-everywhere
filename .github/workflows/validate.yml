@@ -68,12 +68,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
+      # Home Assistant refuses to start outside a virtual environment or a container.
       - name: Install Home Assistant
-        run: pip install ${{ matrix.pip }} homeassistant
+        run: |
+          python -m venv "$RUNNER_TEMP/ha"
+          "$RUNNER_TEMP/ha/bin/pip" install ${{ matrix.pip }} homeassistant
       - name: Install the frontend package this Home Assistant version needs
-        run: pip install ${{ matrix.pip }} "$(python scripts/frontend_requirement.py)"
+        run: >-
+          "$RUNNER_TEMP/ha/bin/pip" install ${{ matrix.pip }}
+          "$("$RUNNER_TEMP/ha/bin/python" scripts/frontend_requirement.py)"
       - name: Rename, undo, repair, helpers, restart
-        run: python scripts/smoke_test.py
-      - name: Show the log of Home Assistant
+        run: '"$RUNNER_TEMP/ha/bin/python" scripts/smoke_test.py'
+      - name: Show the logs of Home Assistant
         if: failure()
-        run: tail -n 300 /tmp/rename-everywhere-smoke-*/home-assistant.log
+        run: tail -n 300 /tmp/rename-everywhere-smoke-*/console.log /tmp/rename-everywhere-smoke-*/home-assistant.log
